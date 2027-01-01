@@ -51,8 +51,7 @@ flowchart TB
     U --> A["Actions: budget, topics, avoid, include"]
     A --> P["Planner<br/>engine/spendright/plan.py"]
     P --> S["Sentences with slots<br/>code fills every figure"]
-    S --> W["Page: plan, reasons, risks"]
-    W -->|"Why not them? Cut the budget."| M
+    S --> W["Page: plan, reasons, risks<br/>each question or change starts again at the top"]
   end
   DJ --> P
 ```
