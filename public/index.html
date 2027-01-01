@@ -17,14 +17,17 @@
     <h1><label for="goal-text">What are you launching, and what can you spend?</label></h1>
     <p id="ask" role="status" hidden></p>
     <div class="box"><textarea id="goal-text" rows="3" maxlength="600" placeholder="We're launching a sunscreen for college students and we have ₹10 lakh."></textarea>
-    <button id="goal-go" type="submit">Plan it</button></div>
+    <div class="extras"><label for="goal-aim">What do you need most?<select id="goal-aim"><option value="">Work it out from my words</option><optgroup label="Get seen"><option value="awareness">Awareness: as many views as possible</option><option value="launch">Launch: get a new product seen fast</option><option value="reliable_visibility">Steady views: fewer surprises</option><option value="efficient_exposure">Cheapest views</option></optgroup><optgroup label="Win people over"><option value="trust">Trust</option><option value="consideration">Product understanding</option><option value="engagement">Comments and shares</option></optgroup><optgroup label="Get results"><option value="sales">Sales</option><option value="acquisition">New customers</option><option value="traffic">Website visits</option><option value="profit">Profit</option><option value="retention">Repeat customers</option></optgroup></select></label>
+    <label for="goal-unit">Your profit on one order (optional)<input id="goal-unit" maxlength="40" autocomplete="off" placeholder="like ₹150" aria-describedby="unit-why"></label>
+    <p id="unit-why">Add your profit to see how many orders would pay for the plan. It isn't sent to the AI.</p>
+    <button id="goal-go" type="submit">Plan it</button></div></div>
     <div id="examples" aria-label="Examples"></div>
     <p class="fine">Built on past TikTok posts, as if today were 13 January 2025. Prices are simulated, not real quotes. Creator names are hidden.</p>
   </form>
 </main>
 <div id="work" hidden>
   <header><span class="mark">Spend It Right</span><button id="fresh" class="quiet">New plan</button><button id="saved" class="quiet" disabled></button><button id="undo" class="quiet" disabled>Undo</button><button id="approve">Approve plan</button></header>
-  <div id="tabs" role="tablist" aria-label="Sections of the plan"></div>
+  <nav id="tabs" aria-label="Jump to a part of the plan"></nav>
   <main id="plan" aria-live="off"></main>
   <section id="dock" aria-label="Talk to your planner">
     <div id="log" role="log" aria-label="Conversation"></div>

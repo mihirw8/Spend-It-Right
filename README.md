@@ -31,7 +31,7 @@ Error is the average gap between predicted and real views on a log scale.
 **Reproduce it.** `cd model && pip install -r requirements.txt && ./reproduce.sh` downloads the data, trains every model and repeats every test in about 12 minutes. It needs macOS, Linux or WSL.
 
 ## The plan screen
-Five sections sit beside the chat: Overview, Creators, Business, Risks and proof, and Memo and briefs. The Business section has a box for each figure only the manager knows, such as the sales target, the value of one order and last campaign's clicks. An empty box stays empty: the app never fills in a business figure. Each colour has one job: indigo for the app, orange for main buttons, teal for views and forecasts, amber for risk and money on hold, green for approved.
+The first screen takes one sentence. A goal dropdown and a profit per order box are optional. The plan is one scrolling page beside the chat, with a menu that jumps to each part: Overview, Creators, Business, Risks and proof, and Memo and briefs. The Business section has a box for each figure only the manager knows, such as the sales target, the value of one order and last campaign's clicks. An empty box stays empty: the app never fills in a business figure. Each colour has one job: indigo for the app, orange for main buttons, teal for views and forecasts, amber for risk and money on hold, green for approved.
 
 ## Goals: what changes and what doesn't
 Say what the campaign is for, in chat or in the first sentence, and the plan follows. With no goal named, the app assumes awareness and says so.

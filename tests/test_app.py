@@ -248,3 +248,13 @@ def test_live_answers_found_wrong_on_vercel(monkeypatch):
     for bad in ("Posts go up to note_z.", "It needs thirteen creators.", "Spread the remaining {{budget}} wider."): assert llm.safe(bad, F)[0] is None, bad
     assert llm.safe("That is fine. We can look at creators to be", F)[0] == "That is fine."
     F = {"note_tp": {"v": "73%"}, "creators": {"v": "10"}, "C1341_name": {"v": "Daily life creator 1341"}}; assert llm.safe("{{creators}} creators take {{note_tp}} of the spend.", F)[0] is None and llm.safe("{{C1341_name}} and others take {{note_tp}} of the spend.", F)[0]
+
+def test_goal_and_profit_boxes_on_the_first_screen(monkeypatch):
+    say_ = "We're launching a sunscreen for college students and we have ₹10 lakh."; P = lambda **k: C.post("/api/turn", json={"text": say_, **k}).json()
+    r = P(aim="trust", unit="₹150"); assert r["state"]["goal"] == "trust" and r["state"]["profit"] == 150 and r["view"]["focus"]["note"] == "" and r["view"]["worth"]
+    assert P()["view"]["focus"]["note"].startswith("assumed") and not P()["view"]["worth"] and P(unit="1,200")["state"]["profit"] == 1200
+    for bad in ("lots", "15%", "0", "-"): assert P(aim="sales", unit=bad)["field"] == "unit", bad
+    assert C.post("/api/turn", json={"text": say_, "aim": "fame"}).status_code == 422
+    seen = []; monkeypatch.setattr(llm, "ready", lambda: True); monkeypatch.setattr(llm, "resting", lambda: False); monkeypatch.setattr(llm, "goal", lambda *a: seen.append(str(a))); monkeypatch.setattr(llm, "write", lambda *a: seen.append(str(a))); monkeypatch.setattr(llm, "reply", lambda *a: seen.append(str(a)))
+    r = P(aim="sales", unit="₹7,531", text="Launching a thing for college students with skincare, ₹10 lakh"); tell(r, "why so few creators?"); assert seen and not re.search(r"7,?531", " ".join(seen))
+    page = C.get("/").text; assert set(re.findall(r'<option value="(\w+)"', page)) == set(web.cmo.GOALS)

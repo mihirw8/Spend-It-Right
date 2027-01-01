@@ -28,9 +28,9 @@ async function begin() {
   busy = true; $("#goal-go").disabled = true; $("#goal-go").textContent = "Working out your plan";
   const ask = (t) => { $("#ask").textContent = t; $("#ask").hidden = false; };
   try {
-    const r = await post("/api/turn", { text, goal });
-    if (r.ask) { goal = r.goal; ask(r.ask); $("#goal-text").value = ""; $("#goal-text").placeholder = "Type your answer"; $("#goal-text").focus(); }
-    else { cur = r; past = []; talk = []; approved = null; real = null; goal = null; openRows.clear(); showAll = false; tab = "overview"; draft = {}; scrollTo(0, 0); draw(); }
+    const r = await post("/api/turn", { text, goal, aim: $("#goal-aim").value || null, unit: $("#goal-unit").value.trim() || null });
+    if (r.field) { ask(r.ask); $("#goal-unit").focus(); } else if (r.ask) { goal = r.goal; ask(r.ask); $("#goal-text").value = ""; $("#goal-text").placeholder = "Type your answer"; $("#goal-text").focus(); }
+    else { cur = r; past = []; talk = []; approved = null; real = null; goal = null; openRows.clear(); showAll = false; draft = {}; scrollTo(0, 0); draw(); }
   } catch { ask("I couldn't reach the planner. Check your connection and try again."); }
   busy = false; $("#goal-go").disabled = false; $("#goal-go").textContent = "Plan it";
 }
@@ -78,36 +78,39 @@ function draw() {
   S.overview = `${approved ? `<section class="signed"><h1>Approved: ${esc(v.spent_text)} across ${v.rows.length} creator${v.rows.length > 1 ? "s" : ""}.</h1>
     <ol><li>Get real quotes before you book. The prices here are simulated.</li><li>Book the first post with each creator and count views after seven days.</li>${sample ? `<li>${say(sample.stop).replace("If the first post gets", `For ${esc(sample.name)}, if the first post gets`)} Each creator has their own mark in the Creators section.</li>` : ""}${held.length ? `<li>Keep ${esc(v.held_text)} back until the trial posts report.</li>` : ""}</ol>
     <div>${v.can_replay && !real ? '<button type="button" data-do="replay">See what really happened</button>' : ""}<button type="button" class="alt" data-do="memo">Memo for the CEO or CFO</button><button type="button" class="alt" data-do="copy">Copy the plan</button><button type="button" class="alt" data-do="print">Print or save as PDF</button><button type="button" class="alt" data-do="reopen">Change something</button></div></section>${real ? replay() : ""}` : ""}
-  <section class="top"><p class="reading">${say(v.reading)} ${approved ? "" : '<button type="button" data-do="correct">Not quite right?</button>'}</p>${v.focus && !approved ? aim(v.focus) : ""}${approved ? "" : `<h1>${say(v.head)}</h1>`}<p class="sub">${say(v.under || v.sub)}</p>
+  <section class="top"><p class="reading">${say(v.reading)} ${approved ? "" : '<button type="button" data-do="correct">Not quite right?</button>'}</p>${v.focus && !approved ? aim(v.focus) : ""}${approved ? "" : `<h1>${say(v.head)}</h1>`}<p class="sub">${say(v.under || v.sub)}</p>${v.worth ? `<p class="sub pays">${say(v.worth)}</p>` : ""}
    ${v.few ? '<p class="note">This is fewer than four creators, so one quiet week would hurt. A wider topic or more budget would help.</p>' : ""}</section>
   ${diff}
   ${v.range ? `<section class="panel"><h2>Views to expect</h2>${spread(v.range)}<p class="basis">Based on past TikTok posts up to 13 January 2025. It's a range, not a promise.</p></section>` : ""}
   ${v.rows.length ? `<section class="panel money"><h2>Where the money goes</h2><div role="group" aria-label="Where the money goes"><div id="strip-slot"></div></div><p class="key">${Object.entries(hue).map(([t, c]) => `<span><i style="--c:${c}"></i>${esc(v.rows.find(r => r.topic === t).name.replace(/ creator \d+$/, ""))}</span>`).join("")}${v.held ? '<span><i class="h"></i>On hold until the trial post reports</span>' : ""}<span>${esc(v.budget_text)} in all. Prices are simulated, not real quotes.</span></p>${ph.length ? `<p class="note">Still being built: ${esc(ph.join(" and "))}. Don't rely on those parts yet.</p>` : ""}</section>` : ""}
   ${v.question && !approved ? `<section class="ask"><h2>${esc(v.question.text)}</h2><p>${say(v.question.yes.effect)}</p><div><button type="button" data-q="yes">${esc(v.question.yes.label)}</button><button type="button" data-q="no">${esc(v.question.no.label)}</button></div></section>` : ""}
   ${approved && past.length ? `<details class="tests"><summary>How we got here</summary>${history(versions())}</details>` : ""}`;
-  S.creators = `${diff}${v.rows.length ? `<section><h2 class="big">Who I'd back</h2>${v.focus?.roles.length ? `<p class="jobs">${v.focus.roles.map(x => `<span><b>${esc(x.name)}</b> ${say([x.posts])}, ${say([x.money])}</span>`).join("")}<small>A suggested job for each post.</small></p>` : ""}${few.map(r => row(r, hue, ch)).join("")}${few.length < v.rows.length ? `<button type="button" class="small all" data-do="all">Show ${v.rows.length - few.length} smaller bets</button>` : ""}</section>` : ""}
-  <section class="out"><h2 class="big">Who I left out</h2><ul>${v.left_out.map(x => `<li><div><b>${esc(x.name)}</b><br>${say(x.text)}</div>${approved ? "" : `<button type="button" class="small" data-why="${esc(x.id)}" data-name="${esc(x.name)}">Why not?</button>`}</li>`).join("") || "<li>Nobody else fits this brief.</li>"}</ul></section>`;
+  S.creators = `${v.rows.length ? `<section><h3 class="big">Who I'd back</h3>${v.focus?.roles.length ? `<p class="jobs">${v.focus.roles.map(x => `<span><b>${esc(x.name)}</b> ${say([x.posts])}, ${say([x.money])}</span>`).join("")}<small>A suggested job for each post.</small></p>` : ""}${few.map(r => row(r, hue, ch)).join("")}${few.length < v.rows.length ? `<button type="button" class="small all" data-do="all">Show ${v.rows.length - few.length} smaller bets</button>` : ""}</section>` : ""}
+  <section class="out"><h3 class="big">Who I left out</h3><ul>${v.left_out.map(x => `<li><div><b>${esc(x.name)}</b><br>${say(x.text)}</div>${approved ? "" : `<button type="button" class="small" data-why="${esc(x.id)}" data-name="${esc(x.name)}">Why not?</button>`}</li>`).join("") || "<li>Nobody else fits this brief.</li>"}</ul></section>`;
   S.business = business(v.business);
-  S.risks = `${v.risks.length ? `<section class="wrong"><h2 class="big">What could prove me wrong</h2><ul>${v.risks.map(x => `<li>${say(x)}</li>`).join("")}</ul></section>` : ""}
-  ${v.agents?.length ? `<section><h2 class="big">What each agent found</h2><div class="agents">${v.agents.map(c => `<article class="panel"><h3>${esc(c.title)}</h3><dl>${c.rows.map(([h, x]) => `<dt>${esc(h)}</dt><dd>${say(x)}</dd>`).join("")}</dl></article>`).join("")}</div><p class="soft">${esc(v.agents[0].note)}</p></section>` : ""}
-  ${v.tests?.length ? `<section class="proven"><h2 class="big">How I've been tested</h2><p>On real posts from ${esc(v.test_dates)}, which the model never saw in training.</p><dl>${v.tests.map(t => `<div><dt>${esc(t.title)}</dt><dd>${say(t.text)}</dd></div>`).join("")}</dl></section>` : ""}`;
+  S.risks = `${v.risks.length ? `<section class="wrong"><h3 class="big">What could prove me wrong</h3><ul>${v.risks.map(x => `<li>${say(x)}</li>`).join("")}</ul></section>` : ""}
+  ${v.agents?.length ? `<section><h3 class="big">What each agent found</h3><div class="agents">${v.agents.map(c => `<article class="panel"><h3>${esc(c.title)}</h3><dl>${c.rows.map(([h, x]) => `<dt>${esc(h)}</dt><dd>${say(x)}</dd>`).join("")}</dl></article>`).join("")}</div><p class="soft">${esc(v.agents[0].note)}</p></section>` : ""}
+  ${v.tests?.length ? `<section class="proven"><h3 class="big">How I've been tested</h3><p>On real posts from ${esc(v.test_dates)}, which the model never saw in training.</p><dl>${v.tests.map(t => `<div><dt>${esc(t.title)}</dt><dd>${say(t.text)}</dd></div>`).join("")}</dl></section>` : ""}`;
   S.memo = papers(v);
-  P.innerHTML = TABS.map(([k, n]) => `<div class="pane${k === tab ? " on" : ""}" id="p-${k}" role="tabpanel" aria-label="${n}">${S[k]}</div>`).join("") + `<p class="foot">Planned as if today were 13 January 2025, from real public TikTok posts. Creator names are hidden. Tap any underlined figure to see where it comes from.</p>`;
+  P.innerHTML = TABS.map(([k, n]) => `<div class="pane" id="p-${k}" role="region" aria-label="${n}">${k === "overview" ? "" : `<h2 class="sec">${n}</h2>`}${S[k]}</div>`).join("") + `<p class="foot">Planned as if today were 13 January 2025, from real public TikTok posts. Creator names are hidden. Tap any underlined figure to see where it comes from.</p>`;
   tabs();
   const slot = $("#strip-slot"); if (slot) { const s = keep || document.createElement("div"); s.className = "strip"; slot.replaceWith(s); strip(v); }
   $("#undo").disabled = !past.length || approved; $("#approve").hidden = approved; $("#approve").disabled = !v.rows.length; $("#dock").hidden = approved;
   $("#saved").innerHTML = approved ? "Approved" : past.length ? `Version ${past.length + 1}<span>, see history</span>` : ""; $("#saved").disabled = approved || !past.length; chips(); reply(); save();
 }
-/* the five sections */
-function tabs() { $("#tabs").innerHTML = TABS.map(([k, n]) => `<button type="button" role="tab" data-tab="${k}" aria-controls="p-${k}" aria-selected="${k === tab}" tabindex="${k === tab ? 0 : -1}">${n}</button>`).join(""); const L = $("#tabs"), b = $('[aria-selected="true"]'); L.scrollLeft = b.offsetLeft - (L.clientWidth - b.offsetWidth) / 2; }
-function go(k, top = true) { tab = k; for (const x of document.querySelectorAll(".pane")) x.classList.toggle("on", x.id === "p-" + k); tabs(); if (k === "overview") strip(cur.view); if (top) scrollTo(0, 0); save(); }
-$("#tabs").onclick = e => { const b = e.target.closest("button"); if (b) { go(b.dataset.tab); $(`[data-tab="${tab}"]`).focus({ preventScroll: true }); } };
-$("#tabs").onkeydown = e => { const i = TABS.findIndex(t => t[0] === tab), n = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: TABS.length - 1 }[e.key]; if (n === undefined) return; e.preventDefault(); go(TABS[(n + TABS.length) % TABS.length][0]); $(`[data-tab="${tab}"]`).focus({ preventScroll: true }); };
+/* one page, with a small menu that jumps to each part and marks where you are */
+function tabs() { $("#tabs").innerHTML = TABS.map(([k, n]) => `<button type="button" data-tab="${k}">${n}</button>`).join(""); tab = ""; spy(); }
+function spy() { if ($("#work").hidden) return; const end = innerHeight + scrollY >= document.documentElement.scrollHeight - 4; let k = "overview"; for (const x of document.querySelectorAll(".pane")) if (end || x.getBoundingClientRect().top < 190) k = x.id.slice(2);
+  if (k === tab) return; tab = k; const L = $("#tabs"); for (const b of L.children) { if (b.dataset.tab === k) { b.setAttribute("aria-current", "true"); L.scrollLeft = b.offsetLeft - (L.clientWidth - b.offsetWidth) / 2; } else b.removeAttribute("aria-current"); } }
+let due = 0; addEventListener("scroll", () => { due ||= requestAnimationFrame(() => { due = 0; spy(); }); }, { passive: true });
+const calm = matchMedia("(prefers-reduced-motion:reduce)");
+function go(k) { const behavior = calm.matches ? "auto" : "smooth"; k === "overview" ? scrollTo({ top: 0, behavior }) : $("#p-" + k).scrollIntoView({ behavior, block: "start" }); }
+$("#tabs").onclick = e => { const b = e.target.closest("button"); if (b) go(b.dataset.tab); };
 const BIZ = [["target", "Your sales target", "Work it out"], ["pay", "Does it pay back?", "Work it out"], ["leak", "Where buyers drop off", "Find the leak"]];
 // each card shows its sums in big numbers, beside one labelled box for every figure it needs
 function business(b) {
   const big = x => `<div class="${esc(x.kind)}"><dt>${esc(x.label)}</dt><dd>${say([x.fig])}</dd></div>`;
-  return `<section class="biz"><h2 class="big">The business side</h2><p class="soft">These sums use only your own figures. I never guess one, and none of this is a sales forecast.</p>${BIZ.map(([g, title, act]) => { const c = b[g]; return `<article class="panel" id="b-${g}"><h3>${title}</h3>${approved ? "" : `<form data-g="${g}" novalidate>${c.boxes.map(x => `<label><span>${esc(x.label)}</span><input name="${esc(x.id)}" value="${esc(draft[g]?.[x.id] ?? x.value)}" placeholder="like ${esc(x.eg)}" maxlength="40" autocomplete="off"></label>`).join("")}<button>${act}</button></form>`}<div class="sum">${c.steps?.length ? `<dl class="nums steps3">${c.steps.map((x, i) => big({ label: x.name, fig: x.fig, kind: "" }) + (c.big[i] ? `<div class="to"><dt>${esc(c.big[i].label)}</dt><dd>${say([c.big[i].fig])}</dd></div>` : "")).join("")}</dl>` : c.big.length ? `<dl class="nums">${c.big.map(big).join("")}</dl>` : ""}${c.share != null ? `<div class="reach"><div><i style="width:${Math.max(1, c.share * 100)}%"></i></div><small>This plan's expected views are ${say([c.share_text])} of the views needed.</small></div>` : ""}<p>${esc(c.say)}</p>${approved ? "" : c.keep ? '<button type="button" class="small" data-do="payback">Keep only creators who pay back</button>' : c.kept ? '<button type="button" class="small" data-do="nopayback">Bring back the other creators</button>' : ""}</div></article>`; }).join("")}</section>`;
+  return `<section class="biz"><p class="soft">These sums use only your own figures. I never guess one, and none of this is a sales forecast.</p>${BIZ.map(([g, title, act]) => { const c = b[g]; return `<article class="panel" id="b-${g}"><h3>${title}</h3>${approved ? "" : `<form data-g="${g}" novalidate>${c.boxes.map(x => `<label><span>${esc(x.label)}</span><input name="${esc(x.id)}" value="${esc(draft[g]?.[x.id] ?? x.value)}" placeholder="like ${esc(x.eg)}" maxlength="40" autocomplete="off"></label>`).join("")}<button>${act}</button></form>`}<div class="sum">${c.steps?.length ? `<dl class="nums steps3">${c.steps.map((x, i) => big({ label: x.name, fig: x.fig, kind: "" }) + (c.big[i] ? `<div class="to"><dt>${esc(c.big[i].label)}</dt><dd>${say([c.big[i].fig])}</dd></div>` : "")).join("")}</dl>` : c.big.length ? `<dl class="nums">${c.big.map(big).join("")}</dl>` : ""}${c.share != null ? `<div class="reach"><div><i style="width:${Math.max(1, c.share * 100)}%"></i></div><small>This plan's expected views are ${say([c.share_text])} of the views needed.</small></div>` : ""}<p>${esc(c.say)}</p>${approved ? "" : c.keep ? '<button type="button" class="small" data-do="payback">Keep only creators who pay back</button>' : c.kept ? '<button type="button" class="small" data-do="nopayback">Bring back the other creators</button>' : ""}</div></article>`; }).join("")}</section>`;
 }
 const planKey = v => v.rows.map(r => r.id + r.amount).join();
 const sheet = c => `<div class="sheet"><h3>${esc(c.title)}</h3><dl>${c.rows.map(([h, x], i) => `<dt>${esc(h)}</dt><dd data-line="${i}" contenteditable="plaintext-only" role="textbox" aria-label="${esc(h)}" spellcheck="false">${esc(words(x))}</dd>`).join("")}</dl><button type="button" data-copy>Copy this brief</button></div><p class="soft">${esc(c.note)}</p>`;
@@ -115,11 +118,11 @@ const latest = v => talk.findLast(t => t.card?.kind === "brief" && t.plan === pl
 function papers(v) {
   const c = latest(v), lost = talk.at(-1)?.lost;
   return `<section class="panel memo"><div><h2>Memo for your CEO or CFO</h2><p>One page with the money, the expected views, the risks and the next steps. It says ${approved ? "this plan is approved" : "this is a draft until you approve the plan"}.</p></div><button type="button" class="main" data-do="memo">Open the memo</button></section>
-  ${v.rows.length ? `<section><h2 class="big">Creator briefs</h2><p>Pick a creator and I'll write their brief. Click any line of it to change the words.</p><div class="picks">${v.rows.map(r => `<button type="button" data-brief="${esc(r.id)}" data-name="${esc(r.name)}"${c?.title.includes(r.name) ? ' aria-current="true"' : ""}>${esc(r.name)}<small>${r.posts} post${r.posts > 1 ? "s" : ""}, ${esc(r.amount_text)}</small></button>`).join("")}</div>${lost ? '<p class="note" role="status">I couldn\'t write that one just now. Try again.</p>' : ""}${c ? sheet(c) : ""}</section>` : ""}`;
+  ${v.rows.length ? `<section><h3 class="big">Creator briefs</h3><p>Pick a creator and I'll write their brief. Click any line of it to change the words.</p><div class="picks">${v.rows.map(r => `<button type="button" data-brief="${esc(r.id)}" data-name="${esc(r.name)}"${c?.title.includes(r.name) ? ' aria-current="true"' : ""}>${esc(r.name)}<small>${r.posts} post${r.posts > 1 ? "s" : ""}, ${esc(r.amount_text)}</small></button>`).join("")}</div>${lost ? '<p class="note" role="status">I couldn\'t write that one just now. Try again.</p>' : ""}${c ? sheet(c) : ""}</section>` : ""}`;
 }
 function replay() {
   const m = Math.max(...real.rows.map(r => r.ratio), 1.2), c = Math.min(m, 4);
-  return `<section class="real"><h2 class="big">${say(real.head)}</h2><p>${say(real.sub)}${real.versus ? " " + say(real.versus.text) : ""}</p>${real.versus ? versus(real.versus) : ""}${real.rows.map(r => `<div class="bar"><b>${esc(r.name)}</b><div class="track"><div class="fill" style="width:${Math.min(100, r.ratio / c * 100)}%"></div><div class="mark" style="left:${100 / c}%"></div></div><span>${esc(r.got)} views</span>${r.note ? `<span class="n">${esc(r.note)}</span>` : ""}</div>`).join("")}<p class="key"><span><i style="--c:var(--teal)"></i>Real views</span><span><i style="--c:var(--ink)"></i>What I expected</span></p></section>`;
+  return `<section class="real"><h3 class="big">${say(real.head)}</h3><p>${say(real.sub)}${real.versus ? " " + say(real.versus.text) : ""}</p>${real.versus ? versus(real.versus) : ""}${real.rows.map(r => `<div class="bar"><b>${esc(r.name)}</b><div class="track"><div class="fill" style="width:${Math.min(100, r.ratio / c * 100)}%"></div><div class="mark" style="left:${100 / c}%"></div></div><span>${esc(r.got)} views</span>${r.note ? `<span class="n">${esc(r.note)}</span>` : ""}</div>`).join("")}<p class="key"><span><i style="--c:var(--teal)"></i>Real views</span><span><i style="--c:var(--ink)"></i>What I expected</span></p></section>`;
 }
 // low, planned and high on one line, so the size of the doubt is visible
 function spread(r) { const p = n => n / r.high * 100; return `<div class="spread" style="--l:${p(r.low)}%;--m:${p(r.mid)}%"><div class="line"><i></i><b></b></div><div class="ends"><span><small>Low end</small>${say(r.low_t)}</span><span class="m"><small>Expected</small>${say(r.mid_t)}</span><span><small>High end</small>${say(r.high_t)}</span></div></div>`; }
@@ -156,7 +159,7 @@ function reply(wait) {
   const last = L.lastElementChild; if (wide.matches) L.scrollTop = last.offsetTop - 16; else last.scrollTop = 0;
 }
 const wide = matchMedia("(min-width:1080px)");
-const save = () => { try { localStorage.setItem(MINE, JSON.stringify({ cur, past: past.length > 15 ? [past[0], ...past.slice(-14)] : past, talk: talk.slice(-12), approved, real, tab })); } catch {} };
+const save = () => { try { localStorage.setItem(MINE, JSON.stringify({ cur, past: past.length > 15 ? [past[0], ...past.slice(-14)] : past, talk: talk.slice(-12), approved, real })); } catch {} };
 
 const MINEKEYS = ["target", "target_orders", "aov", "rate", "profit", "seen", "extra"];
 async function send(text, action) {
@@ -169,11 +172,12 @@ async function send(text, action) {
     else {
       const moved = JSON.stringify({ ...r.state, last: 0, asked: 0, asking: 0 }) !== JSON.stringify({ ...cur.state, last: 0, asked: 0, asking: 0 });
       const why = moved ? text : cur.why; if (moved) past.push({ state: cur.state, view: cur.view, why: cur.why }); else r.changes = null;
-      Object.assign(talk.at(-1), { me: r.reply, offers: r.offers, compare: r.compare, card: r.card, by: r.by, plan: planKey(r.view) }); const y = scrollY, was = cur.state, from = tab, typed = action?.type === "figures"; cur = { state: r.state, view: r.view, changes: r.changes, why };
-      // open the section an answer belongs to, so its figures are on screen
-      if (r.card?.kind === "brief") { tab = "memo"; if (!wide.matches) talk.at(-1).shut = true; } else if (MINEKEYS.some(k => JSON.stringify(was[k] ?? null) !== JSON.stringify(r.state[k] ?? null)) && action?.type !== "forget") tab = "business"; else if (["added", "removed", "changed"].some(k => r.changes?.[k]?.length) && !/overview|creators|business/.test(tab)) tab = "overview";
+      Object.assign(talk.at(-1), { me: r.reply, offers: r.offers, compare: r.compare, card: r.card, by: r.by, plan: planKey(r.view) }); const y = scrollY, was = cur.state, typed = action?.type === "figures"; cur = { state: r.state, view: r.view, changes: r.changes, why };
+      // go to the part an answer belongs to, so its figures are on screen
+      const brief = r.card?.kind === "brief", biz = !typed && action?.type !== "forget" && MINEKEYS.some(k => JSON.stringify(was[k] ?? null) !== JSON.stringify(r.state[k] ?? null)), redone = ["added", "removed", "changed"].some(k => r.changes?.[k]?.length);
+      if (brief && !wide.matches) talk.at(-1).shut = true;
       if (typed && moved) { delete draft[action.group]; if (!wide.matches) talk.at(-1).shut = true; }
-      draw(); scrollTo(0, tab !== from ? 0 : typed || !moved || r.card ? y : 0); if (r.card?.kind === "brief") $(".sheet")?.scrollIntoView({ block: "center" }); if (typed) $(`#b-${action.group} form button`)?.focus({ preventScroll: true });
+      draw(); scrollTo(0, redone && !typed ? 0 : y); if (brief) $(".sheet")?.scrollIntoView({ block: "center" }); else if (biz) $("#p-business").scrollIntoView(); if (typed) $(`#b-${action.group} form button`)?.focus({ preventScroll: true });
     }
   } catch { Object.assign(talk.at(-1), { me: [{ t: "I couldn't reach the planner, so nothing has changed. Try sending that again." }], lost: true }); if (action?.type === "brief") draw(); else reply(); $("#say-text").value ||= action ? "" : text; }
   clearTimeout(slow); $("#plan").classList.remove("busy"); busy = false;
@@ -182,7 +186,7 @@ function undo() { const p = past.pop(); if (!p) { talk.push({ you: "Undo", me: [
 // approved holds the server's fingerprint of this exact plan, so results can't be shown for any other
 async function approve() {
   if (!cur || approved) return; const b = $("#approve"), at = cur; b.disabled = true;
-  try { const r = await post("/api/approve", cur.state); if (cur !== at) return; approved = r.approval; real = null; tab = "overview"; draw(); scrollTo(0, 0); }
+  try { const r = await post("/api/approve", cur.state); if (cur !== at) return; approved = r.approval; real = null; draw(); scrollTo(0, 0); }
   catch { talk.push({ you: "Approve plan", me: [{ t: "I couldn't record your approval, so the plan is still open. Try again." }] }); b.disabled = false; reply(); }
 }
 
@@ -208,7 +212,7 @@ $("#plan").onclick = async e => {
   const b = e.target.closest("button"); if (!b || b.classList.contains("fig") || b.form) return; const d = b.dataset;
   if ("copy" in d) { const L = [...b.parentNode.querySelectorAll("h3,dt,dd")].map(x => x.tagName === "DT" ? x.textContent + ": " : x.textContent + "\n").join(""); navigator.clipboard.writeText(L).then(() => b.textContent = "Copied", () => b.textContent = "Copying is blocked here"); return; }
   if (d.more) { openRows.has(d.more) ? openRows.delete(d.more) : openRows.add(d.more); draw(); $(`[data-more="${d.more}"]`)?.focus(); }
-  else if (d.row) { const i = cur.view.rows.findIndex(r => r.id === d.row); if (i > 7) showAll = true; openRows.add(d.row); tab = "creators"; draw(); $("#r-" + d.row).scrollIntoView({ behavior: "smooth", block: "center" }); }
+  else if (d.row) { const i = cur.view.rows.findIndex(r => r.id === d.row); if (i > 7) showAll = true; openRows.add(d.row); draw(); $("#r-" + d.row).scrollIntoView({ behavior: "smooth", block: "center" }); }
   else if (d.why) send(`Why not ${d.name}?`, { type: "why_not", who: d.why });
   else if (d.drop) send(`Drop ${d.name}`, { type: "exclude", ids: [d.drop] });
   else if (d.q) { const q = cur.view.question; d.q === "yes" ? send(q.yes.label, q.yes.action) : send(q.no.label, q.no.action || { type: "keep" }); }

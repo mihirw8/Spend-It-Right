@@ -35,6 +35,7 @@ class State(BaseModel):
 class Turn(BaseModel):
     text: str = Field("", max_length=600); state: Optional[State] = None; action: Optional[Dict[str, Any]] = None
     history: List[str] = Field([], max_length=8); goal: Optional[str] = Field(None, max_length=600)
+    aim: Optional[Literal[tuple(cmo.GOALS)]] = None; unit: Optional[str] = Field(None, max_length=40)   # the two optional boxes on the first screen. unit is the profit on one order, read only by rules
 
 LABELS_T = ", ".join(f"{k} ({v})" for k, v in B.TOPIC.items()); LABELS_R = ", ".join(f"{k} ({v})" for k, v in B.RISK.items())
 COLS = ("name", "price", "typical", "low", "high", "planned", "usual", "followers", "fit", "posts", "amount", "total_views", "cost_per_1000")
@@ -104,7 +105,8 @@ def opening(text):
 def turn(t: Turn, req: Request):
     ip = (req.headers.get("x-forwarded-for") or (req.client.host if req.client else "")).split(",")[0]; text = t.text.strip()
     if t.state is None:
-        full = f"{t.goal}. {text}" if t.goal else text
+        full = f"{t.goal}. {text}" if t.goal else text; unit = (t.unit or "").strip(); each = None if "%" in unit else U.money(unit.lower(), bare=1)
+        if unit and not (each and 1 <= each <= 1e7): return {"ask": "I couldn't read that profit. Type it in rupees, like 150, or leave it blank.", "field": "unit"}
         if not full: return JSONResponse({"error": "empty"}, 400)
         lean = G.without_figures(full)  # sales targets and past results are read here by rules, and never sent to a language model
         g = U.sure_goal(full) or U.sure_goal(lean) or (llm.goal(lean, LABELS_T, LABELS_R) if may_use_llm(ip) else None) or U.goal(lean)
@@ -112,7 +114,9 @@ def turn(t: Turn, req: Request):
         if not tp: return {"ask": "What are you launching, and who is it for?", "goal": full[:600]}
         if not g["money"]: return {"ask": "What can you spend in total?", "goal": full[:600]}
         if not B.MIN_BUDGET <= g["money"] <= B.MAX_BUDGET: return {"ask": f"I can plan for anything from {inr(B.MIN_BUDGET)} to {inr(B.MAX_BUDGET)}. What can you spend?", "goal": full[:600]}
-        g["topics"] = tp; g["profit"] = U.profit_in(full)[0]; g.update(opening(full)); s = B.new_state(full, g); p = B.plan_of(s); return out(s, p)
+        g["topics"] = tp; g["profit"] = U.profit_in(full)[0]; g.update(opening(full))
+        if t.aim: said = g.get("goal"); g.update(goal=t.aim, goal2=said if said and said != t.aim else g.get("goal2") if g.get("goal2") != t.aim else None); g.pop("goal_pair", None)   # a goal picked on the first screen comes before one read from the sentence
+        g["profit"] = each or g["profit"]; s = B.new_state(full, g); p = B.plan_of(s); return out(s, p)
     s = t.state.clean(); p = B.plan_of(s); first = p; acts, answer, facts = None, None, {}; began = time.monotonic(); by = None
     hist = "\n".join(h[:400] for h in t.history if not G.private(h)); asked_llm = failed = False
     if t.action: acts = [t.action]
