@@ -71,6 +71,7 @@ def own_words(text, acts, notes, found, s, p, hist):
     notes = re.sub(r"\{\{(\w+)\}\}", r"{{note_\1}}", notes)
     for k in [k for k in facts if k.endswith("_name")]: notes = re.sub(rf"\b{re.escape(facts[k]['v'])}\b", f"{{{{{k}}}}}", notes)
     if any(a["type"] in ("other", "busy") for a in acts): notes = ""
+    notes = " ".join(x for x in re.split(r"(?<=[.!?])\s+", notes) if "over-optimistic" not in x)   # already allowed for in every view figure, and easy to misread as accuracy
     got = llm.write(text, sh, facts, re.sub(r"\{\{(\w+)\}\}", lambda m: f"{m[0]} [{facts[m[1]]['v']}]" if m[1] in facts else m[0], notes), hist)
     return render(finish(got, p, facts, re.search(r"left|spen[dt]|money|budget|summar|total|explain", text, re.I)), facts) if got else None
 

@@ -188,13 +188,14 @@ class Written(BaseModel):
     answer: str
 NEG = r"\b(?:no|not|never|cannot|without|nothing|nobody|neither|nor|unlikely)\b|n['’]t\b"
 BANNED = [(r"\b(?:most|highest|bigg?\w*|larg\w*|huge|more|higher)\b.{0,12}\b(?:follow\w+|audience|accounts?)\b.*\b(?:so|means?|brings?|reach\w*|gets?|generates?)\b.*\b(?:views?|audience|reach\w*|people)\b|\bpopular creators?\b.*\bmore likely\b", "followers don't decide views"),
-          (r"\b(?:capped|limited|limit|cap)\b.{0,12}(?:\bat |\bto )?\{\{(?:creators|note_n|note_wn|one_post_each_creators|spread_wider_creators)\}\}", "nobody limits the number of creators"), (r"hashtags?\b.*\b(?:bring|get|drive|boost|increase|raise|add|mean|more)\w*\b.*\bviews", "hashtags don't bring more views"), (r"\b(?:fake|bots?|fraud\w*|cheat\w*|bought (?:followers|views|likes))\b", "don't accuse anyone"),
+          (r"\b(?:capped|limited|limit|cap)\b.{0,12}(?:\bat |\bto )?\{\{(?:creators|note_n|note_wn|one_post_each_creators|spread_wider_creators)\}\}", "nobody limits the number of creators"), (r"\b(?:remaining|leftover|left over|unspent|uncommitted)\b.{0,8}\{\{(?:budget|spent)\}\}", "the whole budget isn't what's left"), (r"hashtags?\b.*\b(?:bring|get|drive|boost|increase|raise|add|mean|more)\w*\b.*\bviews", "hashtags don't bring more views"), (r"\b(?:fake|bots?|fraud\w*|cheat\w*|bought (?:followers|views|likes))\b", "don't accuse anyone"),
           (r"\bguarantee|\bpromise|\bfor certain\b|\bdefinitely will\b", "don't promise a result"), (r"\b(?:will|should|expect|likely)\b.*\b(?:sales|orders|revenue|sell)\b", "don't predict sales")]
 def problems(text, facts):
     return unsourced(text, facts) + [why for rx, why in BANNED if re.search(rx, text, re.I) and not re.search(NEG, text, re.I)]
 def tidy(text, facts):
     """Small slips that don't need a second request: a single brace, markdown, or a figure typed out that is exactly one on the sheet."""
     t = re.sub(r"(?<!\{)\{(\w+)\}(?!\})", r"{{\1}}", text or ""); t = re.sub(r"\*\*|`|^#+ ", "", t); t = " ".join(re.sub(r"\s*\u2014\s*", ", ", t).split())
+    t = re.sub(r"(?<![{\w])(\w+_\w+)(?![\w}])", lambda m: f"{{{{{m[1]}}}}}" if m[1] in facts else m[0], t); t = re.sub(r"(?<=\}\}) \[[^\]]{1,40}\]", "", t)
     names = [k for k in facts if k.endswith("_name")]; solid = [k for k in facts if k not in names and re.search(r"\d", facts[k]["v"]) and len(facts[k]["v"]) > 2]
     for k in names + sorted(solid, key=lambda k: -len(facts[k]["v"])):
         t = "".join(x if x.startswith("{{") else re.sub(rf"(?<![\w.,₹]){re.escape(facts[k]['v'])}(?![\w%]|[.,]\d)", f"{{{{{k}}}}}", x, flags=re.I) for x in re.split(r"(\{\{\w+\}\})", t))
@@ -202,6 +203,7 @@ def tidy(text, facts):
 def safe(text, facts):
     """(the text that may be shown or None, what was wrong). A bad sentence after a good start is dropped; a bad start needs another try."""
     t = tidy(text, facts); parts = [x for x in re.split(r"(?<=[.!?])\s+", t) if x]; bad = [problems(x, facts) for x in parts]
+    if len(parts) > 1 and not re.search(r"[.!?]['\")]?$", parts[-1]): parts.pop(); bad.pop()   # cut off in the middle of a sentence
     if not parts: return None, ["empty answer"]
     if bad[0]: return None, sum(bad, [])
     return re.sub(r"(?<=\}\}) (creators?|posts?)\b", lambda m: "" if re.search(r" (?:creators?|posts?)$", facts[re.findall(r"\{\{(\w+)\}\}", m.string[:m.start()])[-1]]["v"]) else m[0], " ".join(x for x, b in zip(parts, bad) if not b)), []  # "13 creators creators"

@@ -22,12 +22,13 @@ def tag(text, src):
     return out + ([{"t": text[i:]}] if i < len(text) else [])
 def plain(segs): return "".join(s.get("t", s.get("v", "")) for s in segs)
 
-_WORDNUM = re.compile(r"\b(two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|dozen|twenty|thirty|forty|fifty|hundred|thousand|lakhs?|crores?|million|billion|percent|per cent|half|twice|double|triple|third|quarter)\b", re.I)
+_WORDNUM = re.compile(r"\b(two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|dozen|(?:thir|four|fif|six|seven|eigh|nine)teen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|lakhs?|crores?|million|billion|percent|per cent|half|twice|double|triple|third|quarter)\b", re.I)
 def unsourced(text, facts):
     """Why a model-written reply cannot be shown: figures outside slots, or slots that do not exist. Empty list means it is safe."""
     bare = SLOT.sub(" ", text); bad = []
     if re.search(r"\d|₹|%", bare): bad.append("digits or symbols outside a slot")
     w = _WORDNUM.search(bare)
     if w: bad.append(f"number word '{w[0]}' outside a slot")
+    bad += ["a slot name without its braces"] if re.search(r"\bnote_\w+|\bC\d{4}\b", bare) else []
     bad += [f"unknown slot {s}" for s in SLOT.findall(text) if s not in facts]
     return bad

@@ -244,3 +244,6 @@ def test_live_answers_found_wrong_on_vercel(monkeypatch):
     assert llm.safe("{{C0571_name}} has the highest follower count of {{C0571_followers}}, so each post reaches the largest audience.", F)[0] is None and llm.safe("We capped it at {{creators}} creators.", F)[0] is None
     assert llm.safe("Spreading it gives {{note_wn}} creators instead of {{creators}} creators.", F)[0] == "Spreading it gives {{note_wn}} instead of {{creators}} creators." and llm.safe("A bigger following doesn't mean more views.", F)[0]
     sent = []; monkeypatch.setattr(llm, "ready", lambda: True); monkeypatch.setattr(llm, "resting", lambda: False); monkeypatch.setattr(llm, "write", lambda *a: sent.append(a[3])); tell(start(), "why so few creators?"); assert "{{note_wn}} [13 creators]" in sent[0]
+    F = {"note_y": {"v": "2025"}, "budget": {"v": "₹10,00,000"}}; assert llm.safe("Posts go up to early note_y.", F)[0] == "Posts go up to early {{note_y}}." and llm.safe("{{budget}} [₹10,00,000] is the budget.", F)[0] == "{{budget}} is the budget."
+    for bad in ("Posts go up to note_z.", "It needs thirteen creators.", "Spread the remaining {{budget}} wider."): assert llm.safe(bad, F)[0] is None, bad
+    assert llm.safe("That is fine. We can look at creators to be", F)[0] == "That is fine."
