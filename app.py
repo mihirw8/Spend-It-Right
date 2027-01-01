@@ -82,7 +82,7 @@ def outcome(s: State):
     if not B._opt("outcomes.json"): return JSONResponse({"error": "no results"}, 404)
     return B.outcome(s.clean())
 @app.get("/api/health")
-def health(): return {"ok": True, "language_model": llm.ready(), "data": B.META["version"], "placeholders": B.META.get("placeholders", [])}
+def health(): return {"ok": True, "language_model": llm.model() if llm.ready() else None, "data": B.META["version"], "placeholders": B.META.get("placeholders", [])}
 @app.get("/", include_in_schema=False)
 def home(): return FileResponse(PUB / "index.html")
 app.mount("/", StaticFiles(directory=PUB), name="public")

@@ -4,6 +4,8 @@ import pytest
 from fastapi.testclient import TestClient
 import app as web
 from core import brain as B, understand as U, llm, say, fmt
+import os
+for k in ("GEMINI_API_KEY", "ANTHROPIC_API_KEY", "LLM_PROVIDER"): os.environ.pop(k, None)  # tests never call a real model
 C = TestClient(web.app); GOAL = "We are launching a sunscreen for college students and we have ₹10 lakh."
 def start(): return C.post("/api/turn", json={"text": GOAL}).json()
 def tell(r, text, **k): return C.post("/api/turn", json={"text": text, "state": r["state"], **k}).json()
@@ -69,3 +71,16 @@ def test_trial_money_follows_the_real_result(monkeypatch):
     monkeypatch.setattr(B, "_OUT", {held[0]["id"]: [held[0]["per_post"]["high"], 1000], held[1]["id"]: [0, 9999]}); o = B.outcome(s)
     n = {r["id"]: r["note"] for r in o["rows"]}; assert "released" in n[held[0]["id"]] and "stayed safe" in n[held[1]["id"]]
     assert B.view(s, p)["held"] == sum(r["held"] for r in held)
+def test_gemini_request_and_reply(monkeypatch):
+    """The request uses only the documented schema subset, and the reply is parsed and checked like Claude's."""
+    import io, json
+    a = start(); monkeypatch.setenv("GEMINI_API_KEY", "k"); monkeypatch.delenv("LLM_PROVIDER", raising=False); sent = {}
+    act = dict(type="budget", money_quote="₹6,00,000", money_change="set_to", creators=[], topics_mode=None, topics=[], risks=[])
+    def urlopen(req, timeout): sent.update(json.loads(req.data), url=req.full_url); return io.BytesIO(json.dumps({"candidates": [{"finishReason": "STOP", "content": {"parts": [{"text": json.dumps({"actions": [act], "answer": None})}]}}]}).encode())
+    monkeypatch.setattr(llm.urllib.request, "urlopen", urlopen); r = tell(a, "Could we do it for ₹6,00,000 instead?")
+    assert r["state"]["budget"] == 6e5 and "gemini-3.5-flash-lite" in sent["url"]; assert not re.search(r"\$ref|\$defs|anyOf", json.dumps(sent["generationConfig"]))
+def test_gemini_limit_falls_back_to_rules(monkeypatch):
+    import io, urllib.error
+    a = start(); monkeypatch.setenv("GEMINI_API_KEY", "k")
+    def urlopen(req, timeout): raise urllib.error.HTTPError(req.full_url, 429, "x", {}, io.BytesIO(b"{}"))
+    monkeypatch.setattr(llm.urllib.request, "urlopen", urlopen); assert tell(a, "Cut the budget to ₹6,00,000")["state"]["budget"] == 6e5

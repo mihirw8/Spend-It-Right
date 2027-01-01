@@ -1,15 +1,28 @@
-"""Claude reads the manager's message and answers open questions. It never supplies a figure:
+"""A language model reads the manager's message and answers open questions. It never supplies a figure:
 amounts are quoted from the manager and parsed by core/fmt.py, and answers use {{slots}} that code fills.
-Any failure returns None and the rules in understand.py take over, so the app keeps working."""
-import os, logging
+Any failure returns None and the rules in understand.py take over, so the app keeps working.
+
+Two providers sit behind _ask(): Google Gemini (free tier, set GEMINI_API_KEY) and Claude (set ANTHROPIC_API_KEY).
+If both keys are set, Gemini is used unless LLM_PROVIDER=claude."""
+import json, logging, os, pathlib, urllib.error, urllib.request
 from typing import List, Literal, Optional
 from pydantic import BaseModel
 from core.fmt import money, percent
 from core.say import unsourced
 
-MODEL = os.getenv("LLM_MODEL", "claude-opus-5-6")
-log = logging.getLogger("llm"); _client = None
-def ready(): return bool(os.getenv("ANTHROPIC_API_KEY"))
+log = logging.getLogger("uvicorn.error"); _client = None
+ENV = pathlib.Path(__file__).resolve().parent.parent / ".env"
+if ENV.exists():  # local runs only: set_key.py writes this file and Git ignores it
+    for line in ENV.read_text(encoding="utf-8-sig", errors="ignore").splitlines():
+        k, eq, v = line.partition("=")
+        if eq and not k.strip().startswith("#"): os.environ.setdefault(k.strip(), v.strip().strip("\"'"))
+
+DEFAULT = {"gemini": "gemini-3.5-flash-lite", "claude": "claude-opus-5-6"}
+def provider():
+    have = [p for p, k in (("gemini", "GEMINI_API_KEY"), ("claude", "ANTHROPIC_API_KEY")) if os.getenv(k)]
+    want = os.getenv("LLM_PROVIDER", "").lower(); return want if want in have else have[0] if have else None
+def model(): return os.getenv("LLM_MODEL") or DEFAULT.get(provider())
+def ready(): return provider() is not None
 def client():
     global _client
     if _client is None:
@@ -38,10 +51,39 @@ class Reply(BaseModel):
     answer: Optional[str]
 
 W = {"high": 1.0, "medium": .7, "low": .4}
-def _ask(system, content, shape):
-    r = client().messages.parse(model=MODEL, max_tokens=4000, system=system, messages=[{"role": "user", "content": content}], output_format=shape, output_config={"effort": "low"})
+def _ask(system, content, shape): return (_gemini if provider() == "gemini" else _claude)(system, content, shape)
+def _claude(system, content, shape):
+    r = client().messages.parse(model=model(), max_tokens=4000, system=system, messages=[{"role": "user", "content": content}], output_format=shape, output_config={"effort": "low"})
     if r.stop_reason != "end_turn": raise RuntimeError(f"stopped: {r.stop_reason}")
     return r.parsed_output
+def _flat(x, defs):
+    """Pydantic's JSON schema in the plain subset Gemini documents: no $ref, and null as a type instead of anyOf."""
+    if isinstance(x, list): return [_flat(y, defs) for y in x]
+    if not isinstance(x, dict): return x
+    if "$ref" in x: return _flat(defs[x["$ref"].split("/")[-1]], defs)
+    if "anyOf" in x:
+        real = [_flat(y, defs) for y in x["anyOf"] if y.get("type") != "null"][0]; real["type"] = [real["type"], "null"]
+        if "enum" in real: real["enum"] = real["enum"] + [None]
+        return real
+    return {k: {n: _flat(y, defs) for n, y in v.items()} if k == "properties" else _flat(v, defs) for k, v in x.items() if k not in ("$defs", "title", "default")}
+def _gemini(system, content, shape):
+    sc = shape.model_json_schema()
+    body = {"systemInstruction": {"parts": [{"text": system}]}, "contents": [{"role": "user", "parts": [{"text": content}]}],
+            "generationConfig": {"maxOutputTokens": 4000, "responseMimeType": "application/json", "responseJsonSchema": _flat(sc, sc.get("$defs", {})), "thinkingConfig": {"thinkingLevel": "low"}}}
+    req = urllib.request.Request(f"https://generativelanguage.googleapis.com/v1beta/models/{model()}:generateContent", json.dumps(body).encode(), {"Content-Type": "application/json", "x-goog-api-key": os.environ["GEMINI_API_KEY"]})
+    try:
+        with urllib.request.urlopen(req, timeout=25) as r: d = json.load(r)
+    except urllib.error.HTTPError as e:
+        try: why = json.load(e)["error"]["message"].splitlines()[0][:160]
+        except Exception: why = "no details"
+        raise RuntimeError("free limit reached for now" if e.code == 429 else f"{e.code}: {why}") from None
+    c = (d.get("candidates") or [{}])[0]
+    if c.get("finishReason") != "STOP": raise RuntimeError(f"stopped: {c.get('finishReason') or d.get('promptFeedback', {}).get('blockReason')}")
+    return shape.model_validate_json("".join(p.get("text", "") for p in c["content"]["parts"] if not p.get("thought")))
+def check():
+    """One tiny request, for set_key.py. Returns None when the key works, or the reason it doesn't."""
+    try: _ask("Reply with the topic the message is about.", "A new sunscreen, budget ₹5 lakh", Goal); return None
+    except Exception as e: return str(e) or type(e).__name__
 def _quoted(q, text):
     """Only trust an amount the manager really typed."""
     return q if q and q.lower().strip() in text.lower() else None
@@ -53,7 +95,7 @@ Risk ids: {risks}
 Pick two to four topics that this audience really watches, with the product's own topic as high. Put in avoid only what the manager rules out or what would clearly hurt this brand.
 product and audience are short noun phrases in the manager's words, lower case, without an article, or null. money_quote is the exact words they used for the budget, such as "₹10 lakh", or null if they gave none. Never work out or guess an amount."""
     try: g = _ask(sys, text, Goal)
-    except Exception as e: log.warning("goal fell back to rules: %s", type(e).__name__); return None
+    except Exception as e: log.warning("language model skipped, rules used: %s", str(e)[:200] or type(e).__name__); return None
     q = _quoted(g.money_quote, text)
     return {"type": "goal", "product": g.product, "audience": g.audience, "topics": {t.id: W[t.importance] for t in g.topics}, "avoid": g.avoid, "money": money(q or text, bare=1000 if q else 10_000)}
 
@@ -76,7 +118,7 @@ Every figure in an answer must be a slot from the sheet, written like {{{{budget
     base = f"PLAN SHEET (slot = value)\n{sheet}\n\nRECENT CONVERSATION\n{history or 'none'}\n\nMANAGER'S MESSAGE\n{text}"; extra = ""
     for _ in range(2):
         try: r = _ask(sys, base + extra, Reply)
-        except Exception as e: log.warning("reply fell back to rules: %s", type(e).__name__); return None
+        except Exception as e: log.warning("language model skipped, rules used: %s", str(e)[:200] or type(e).__name__); return None
         acts = [x for x in (_action(a, text, state) for a in r.actions) if x]
         bad = unsourced(r.answer, facts) if r.answer else []
         if not bad: return (acts, r.answer) if acts or r.answer else None
