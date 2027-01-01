@@ -1,6 +1,68 @@
-# Spend It Right: the planning app
+# Spend It Right: a co-pilot for creator budgets
 
-A brand manager types one sentence. The app returns a creator spending plan they can question, change and approve.
+A brand manager types one sentence and a budget. The app returns a creator spending plan they can question, change and approve. Its forecasts come from **our own model, trained on real posts and tested on later ones**.
+
+| Look here for | Where |
+|---|---|
+| The trained model, the three agents and every test | [`model/`](model/README.md) |
+| The five-page report | [`report/report.pdf`](report/report.pdf) |
+| Which numbers are real, predicted or simulated | [`NUMBERS.md`](NUMBERS.md) |
+| How to run the app | [Run it](#run-it) |
+
+## The model and how it did
+Influencer Intel is a LightGBM model trained on 407,299 posts from 15 July to 1 December 2024. We tested it on 195,407 posts from 13 January to 13 March 2025, using only what was known before each post.
+
+| Check | Our result | Compared with |
+|---|---|---|
+| Prediction error on later posts (lower is better) | **0.613** | 0.912 for the creator's recent average, 0.668 for their recent median |
+| Error for creators never seen in training | **0.619** | 0.877 recent average, 0.661 recent median |
+| Error on 200 posts a language model also guessed | **0.709** | 0.755 for the language model |
+| Real results inside the 80% range | **81%** | 80% is the target |
+| Real views from five plans of ₹10,00,000 | **51.1M** | 34.5M for the most-followed creators |
+| Trend Scout: suggested hashtags that became fast growers | **39%** | 17% for the hashtags those creators use most |
+| Campaign Auditor: planted problems found | **5.8 of 10** | 2.1 for a simple rule |
+
+Error is the average gap between predicted and real views on a log scale.
+
+**Where it falls short.** It misses most viral posts. Its lead over a planner that uses the recent median is not certain. The sunscreen example expected 1.8M views and really got 786K, against 368K for the most-followed creators. Rising hashtags did not bring extra views, so Trend Scout never moves money. The [report](report/report.pdf) covers these in full.
+
+**Reproduce it.** `cd model && pip install -r requirements.txt && ./reproduce.sh` downloads the data, trains every model and repeats every test in about 12 minutes. It needs macOS, Linux or WSL.
+
+## Data
+[TikTok Creator and Video Engagement (1M)](https://huggingface.co/datasets/lingbow/tiktok-video-engagement-1m): 1,035,817 posts by 4,926 creators, June 2024 to March 2025. Its licence is [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/), which allows non-commercial use with credit. The raw data is not in this repository, and creators appear under random numbers. Creator prices are simulated.
+
+The app treats 13 January 2025 as today on purpose. Follower counts are missing after 17 January, and we need real later posts to check each plan.
+
+## System design
+```mermaid
+flowchart TB
+  subgraph offline["Before the app runs: model/"]
+    D[("1,035,817 public posts")] --> FE["Features known before each post"]
+    FE --> II["Influencer Intel<br/>LightGBM: low, middle, high"]
+    D --> TS["Trend Scout<br/>hashtag growth forecast"]
+    D --> CA["Campaign Auditor<br/>bursts, gaps, off-topic posts"]
+    II --> B["build.py"]
+    TS --> B
+    CA --> B
+  end
+  B --> DJ[("engine/data.json<br/>predictions for 2,076 creators")]
+  subgraph live["While the manager talks: app.py and core/"]
+    M["Manager's words"] --> U["Understand<br/>language model, or rules"]
+    U --> A["Actions: budget, topics, avoid, include"]
+    A --> P["Planner<br/>engine/spendright/plan.py"]
+    P --> S["Sentences with slots<br/>code fills every figure"]
+    S --> W["Page: plan, reasons, risks"]
+    W -->|"Why not them? Cut the budget."| M
+  end
+  DJ --> P
+```
+| Agent | What it decides |
+|---|---|
+| Influencer Intel | How many views each creator's next posts should get. This drives who is paid |
+| Trend Scout | Which rising hashtags each creator is asked to make posts for |
+| Campaign Auditor | Who gets only one trial post until their numbers check out, and who breaks an "avoid" rule |
+
+When a strong forecast meets suspicious numbers, the plan pays for one trial post and holds the money for a second until day 7.
 
 ## Run it
 Needs Python 3.11 or newer and Git. The same commands work on Windows, macOS and Linux:
@@ -28,7 +90,7 @@ On Gemini's free tier, Google may use what you type to improve its products and 
 ## Deploy
 Import the repository in Vercel and add the key under Environment Variables. `app.py` is the entry point and `public/` is served as static files. The service limits each address to 60 language model calls an hour, counted per running instance. With a paid key, also set a spend limit with the provider, because the link is public.
 
-## How it fits together
+## How the code fits together
 ```
 manager's words -> understand (language model, or rules) -> actions -> planner (engine/) -> plan -> sentences with sourced figures -> page
 ```
@@ -40,7 +102,9 @@ manager's words -> understand (language model, or rules) -> actions -> planner (
 | `core/brain.py` | Applies actions, calls the planner, explains what changed, picks the one question worth asking |
 | `core/say.py` | Every figure is a slot filled by code and tagged with its source |
 | `core/fmt.py` | Reads "₹10 lakh", writes "₹10,00,000" |
-| `engine/` | The trained model's saved predictions and the planner. Copied from the prediction work, not edited here |
+| `engine/` | The planner, and the trained model's saved predictions. `model/build.py` writes the JSON files, so don't edit them by hand |
+| `model/` | Training, the three agents, every test and the saved results |
+| `report/` | The report and the script that builds it from the saved results |
 | `public/` | The page: plain HTML, CSS and JavaScript, no build step |
 
 ## Rules the code enforces
