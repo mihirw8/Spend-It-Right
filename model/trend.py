@@ -8,14 +8,19 @@ h=c.sql(f"select t.hashtag_name h,a,d,count(*) n from (select author_id a,date_d
 day=lambda s:(np.datetime64(s)-np.datetime64('2024-06-01')).astype(int)
 tot=c.sql(f"select date_diff('day',date '2024-06-01',cast(create_date as date)) d,count(*) n from '{D}videos.parquet' group by 1").df().set_index('d').n.reindex(range(0,300),fill_value=0)
 keep=h[h.d<day('2024-12-02')].groupby('h').a.nunique(); keep=keep[keep>=25].index      # topic list frozen before the test
-M=h[h.h.isin(keep)].groupby(['h','d']).n.sum().unstack(fill_value=0).reindex(columns=range(0,300),fill_value=0); C=M.values.cumsum(1); Cr=h[h.h.isin(keep)]
+def setup(tags,rolling=False):
+    """Choose which hashtags to track. rolling: a hashtag counts only once 20 creators had used it before the plan date."""
+    global M,C,Cr,SEEN
+    Cr=h[h.h.isin(tags)]; M=Cr.groupby(['h','d']).n.sum().unstack(fill_value=0).reindex(columns=range(0,300),fill_value=0); C=M.values.cumsum(1)
+    SEEN=Cr.groupby(['h','a']).d.min().reset_index().groupby(['h','d']).size().unstack(fill_value=0).reindex(index=M.index,columns=range(0,300),fill_value=0).values.cumsum(1) if rolling else None
+setup(keep)
 W=lambda t,a,b:C[:,t-a-1]-C[:,t-b-1]      # posts a..b days before t, excluding t
 def rows(t,label=True):
     w=[W(t,7*i,7*(i+1)) for i in range(8)]; l4=sum(w[:4]);p4=sum(w[4:]); T=[tot[t-7*(i+1):t-7*i].sum() for i in range(8)]
     x=pd.DataFrame({f'l{i}':np.log((w[i]+1)/T[i]*1e5) for i in range(8)}); x['last4']=np.log(l4+5);x['mom']=np.log((l4+5)/(p4+5));x['w1']=np.log((w[0]*4+5)/(l4+5));x['w2']=np.log((w[0]+w[1]+2.5)*2/(l4+5)); x['peak']=np.max(w,0)*4/(l4+5); x['lo']=np.min(w,0)*4/(l4+5)
     u=Cr[(Cr.d<t)&(Cr.d>=t-28)].groupby('h').a.nunique().reindex(M.index,fill_value=0).values; x['creators']=np.log1p(u); x['conc']=(l4+1)/(u+1)
     for j in range(8): x[f'l{j}']-=x[[f'l{k}' for k in range(8)]].mean(1) if j==0 else 0
-    x['h']=M.index; x['t']=t; x['ok']=l4>=15; x['base']=(l4+5)/(p4+5)   # only topics alive now: dead seasonal tags rebound from zero and are useless to a brand
+    x['h']=M.index; x['t']=t; x['ok']=(l4>=15)&(SEEN[:,t-1]>=20 if SEEN is not None else True); x['base']=(l4+5)/(p4+5)   # only topics alive now: dead seasonal tags rebound from zero and are useless to a brand
     if label: x['g']=(C[:,t+27]-C[:,t-1]+5)/(l4+5)
     return x[x.ok]
 F=None

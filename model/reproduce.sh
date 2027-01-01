@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One command: data, training, all tests, and the files the app serves. About 8 minutes on 4 cores.
+# One command: data, training, all tests, and the files the app serves. About 12 minutes on 4 cores.
 set -euo pipefail
 cd "$(dirname "$0")"; mkdir -p models results; ./download.sh
 python features.py            # post features, each dated before its post
@@ -12,6 +12,8 @@ python planfeat.py            # what was known on each planning date
 python plan_model.py          # planning version of Influencer Intel
 python policy.py              # planner rules compared on Oct-Dec plans
 python final_plan_test.py test # plans against the most-followed, and with each agent removed
+python trend_tags.py           # Trend Scout: hashtags it suggests in plans
+python trend_views.py          # do rising hashtags raise views?
 python calibrate.py           # how far whole plans miss
 python build.py               # engine/data.json, outcomes.json, evidence.json
 python -m pytest -q tests

@@ -16,10 +16,21 @@ def fit(c,topics):
     if not topics: return 1.0
     m=max(topics.values()) or 1
     return min(1.0,sum(w/m*c['topics'].get(t,0) for t,w in topics.items()))
-def post_topic(c,topics,tr):
-    """Which of the brief's topics this creator should post about: their own record on it times its forecast growth."""
-    o=[(c['topic_record'].get(t,{'times':1})['times']*(tr[t]['growth'] if tr else 1)**.5*(.5+.5*w),t) for t,w in topics.items() if c['topics'].get(t,0)>0]
+def post_topic(c,topics):
+    """Which of the brief's topics this creator should post about, from their own record on it."""
+    o=[(c['topic_record'].get(t,{'times':1})['times']*(.5+.5*w),t) for t,w in topics.items() if c['topics'].get(t,0)>0]
     return max(o)[1] if o else None
+def _on_brief(g,topics): return not topics or sum(g['topics'].get(t,0) for t in topics)>=.3
+def _tag(g,**k): return {'tag':g['tag'],'growth':g['growth'],**k}
+def campaign_tags(data,topics,n=2):
+    """Trend Scout's fastest-rising hashtags on the brief. growth is against the typical hashtag over the next four weeks."""
+    return [_tag(g) for g in sorted((g for g in data.get('tags',[]) if g['rising'] and _on_brief(g,topics)),key=lambda g:-g['growth'])[:n]]
+def ask_for(data,c,topics,trend=True):
+    """What to ask this creator to make: the campaign's rising hashtags plus one rising hashtag they already use. Without Trend Scout: the ones they use most."""
+    G=data.get('tags',[]); U=[(G[i],n) for i,n in c.get('tags',[]) if _on_brief(G[i],topics)]; most=[_tag(g,used=n) for g,n in sorted(U,key=lambda x:-x[1])[:3]]
+    if not trend: return {'campaign':[],'own':None,'usual':most}
+    camp=campaign_tags(data,topics); names={g['tag'] for g in camp}; own=sorted((x for x in U if x[0]['rising'] and x[0]['tag'] not in names),key=lambda x:-x[0]['growth'])
+    return {'campaign':camp,'own':_tag(own[0][0],used=own[0][1]) if own else None,'usual':most}
 def _trend(c,topics,trends):
     ts={t:c['topics'].get(t,0)*w for t,w in (topics or dict.fromkeys(c['topics'],1)).items() if t in trends}
     s=sum(ts.values())
@@ -36,7 +47,7 @@ def evaluate(data,brief):
         status='excluded' if bad or c['id'] in brief['exclude'] else 'off_brief' if f<brief['min_fit'] and c['id'] not in brief['include'] else 'pilot' if au['status']=='check' else 'ok'
         if brief['max_price'] and c['price']>brief['max_price'] and status!='excluded' and c['id'] not in brief['include']: status='over_price'
         v=base*tm*am
-        out.append({'c':c,'topic':post_topic(c,brief['topics'],tr if ag['trend'] else None),'fit':f,'growth':g,'trend_mult':tm,'audit_mult':am,'value':v,'ratio':v/c['price'],'status':status,'risk_hits':bad,'audit':au})
+        out.append({'c':c,'topic':post_topic(c,brief['topics']),'fit':f,'growth':g,'trend_mult':tm,'audit_mult':am,'value':v,'ratio':v/c['price'],'status':status,'risk_hits':bad,'audit':au})
     return out
 def _allocate(ev,b):
     left=b['budget']; cap=b['max_share']*b['budget']; picks=[]; mega=0; held=0
@@ -59,7 +70,7 @@ def make_plan(data,brief,_light=False):
         e,c=k['e'],k['e']['c']; p=c['pred']
         rows.append({'id':c['id'],'decision':'pilot' if e['status']=='pilot' else 'back','posts':k['posts'],'price_per_post':c['price'],'amount':k['posts']*c['price'],'held':k['held'],
           'followers':c['followers'],'expected_views':round(p['avg']*k['posts']),'per_post':p,'usual':c['usual'],'vs_usual':round(p['mid']/c['usual'],2) if c['usual'] else None,
-          'fit':round(e['fit'],2),'post_topic':e['topic'],'topic_growth':round(e['growth'],2),'audit':e['audit'],'views_per_rupee':round(p['avg']/c['price'],2),'reasons':_reasons(e,data),
+          'fit':round(e['fit'],2),'post_topic':e['topic'],'ask_for':ask_for(data,c,b['topics'],b['agents']['trend']),'topic_growth':round(e['growth'],2),'audit':e['audit'],'views_per_rupee':round(p['avg']/c['price'],2),'reasons':_reasons(e,data),
           'checkpoint':{'day':7,'if_views_below':p['low'],'then':'move_held_money' if k['held'] else 'stop_next_post'}})
     spent=sum(r['amount'] for r in rows); held=sum(r['held'] for r in rows)
     out={'brief':b,'plan_date':data['meta']['plan_date'],'picks':rows,'totals':{'budget':b['budget'],'spent':spent,'held':held,'unspent':b['budget']-spent-held,'creators':len(rows),'posts':sum(r['posts'] for r in rows),
@@ -68,13 +79,14 @@ def make_plan(data,brief,_light=False):
     if _light: return out
     # 80% range measured on whole past plans (real total / expected total), not built from the creators' ranges
     k=data['meta']['plan_range']; out['totals'].update(low=round(out['totals']['expected_views']*k['low']),high=round(out['totals']['expected_views']*k['high']))
-    got={r['id'] for r in rows}
+    got={r['id'] for r in rows}; out['campaign_tags']=campaign_tags(data,b['topics']) if b['agents']['trend'] else []
     rej=sorted([e for e in ev if e['c']['id'] not in got and e['status'] in('ok','pilot','excluded','over_price') and e['fit']>=b['min_fit']],key=lambda e:-e['ratio'])[:12]
     out['rejected']=[{'id':e['c']['id'],'reason':e.get('lost') or ('avoid:'+','.join(e['risk_hits']) if e['risk_hits'] else e['status']),'price_per_post':e['c']['price'],'per_post':e['c']['pred'],'views_per_rupee':round(e['c']['pred']['avg']/e['c']['price'],2),'fit':round(e['fit'],2),'audit':e['audit']} for e in rej]
     out['agent_effect']={a:_effect(data,b,out,a) for a in('trend','intel','auditor')}
     return out
 def _effect(data,b,full,a):
     """What the plan would be without one agent: names and rupees that move."""
+    if a=='trend': return {'creators_added_by_agent':[],'creators_removed_by_agent':[],'money_moved':0,'creators_given_rising_tags':sum(bool(r['ask_for']['campaign'] or r['ask_for']['own']) for r in full['picks']),'hashtags':sorted({g['tag'] for r in full['picks'] for g in [*r['ask_for']['campaign'],*([r['ask_for']['own']] if r['ask_for']['own'] else [])]})}   # advises what to make; its forecasts do not raise views, so it never moves money
     nb={**b,'agents':{**b['agents'],a:False}}; o=make_plan(data,nb,True); d=compare(o,full)
     return {'creators_added_by_agent':d['added'],'creators_removed_by_agent':d['removed'],'money_moved':d['money_moved']}
 def most_followed_plan(data,brief):
@@ -107,8 +119,6 @@ def _reasons(e,data):
     add('value','intel',expected_views_per_post=p['avg'],price=c['price'])
     if c['usual'] and p['mid']/c['usual']>=1.1: add('above_usual','intel',mid=p['mid'],usual=c['usual'])
     if c['usual'] and p['mid']/c['usual']<=.9: add('below_usual','intel',mid=p['mid'],usual=c['usual'])
-    if e['growth']>=1.1: add('topic_growing','trend',growth=round(e['growth'],2))
-    if e['growth']<=.9: add('topic_cooling','trend',growth=round(e['growth'],2))
     if (p['high']+1)/(p['low']+1)>=15 or c['history_posts']<15: add('unsure','intel',low=p['low'],high=p['high'],history_posts=c['history_posts'])
     r=c['topic_record'].get(e['topic'])
     if r and r['times']>=1.1: add('good_on_topic','intel',topic=e['topic'],times=r['times'],posts=r['posts'])

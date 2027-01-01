@@ -1,1 +1,1 @@
-{"score":"mean","cap":0.35,"maxn":3,"floor":1.0,"trend_weight":0.5,"audit_threshold":2.0,"audit_penalty":0.5,"chosen_on":"Oct-Dec 2024 plans only"}
+{"score":"mean","cap":0.35,"maxn":3,"floor":1.0,"trend_weight": 0,"audit_threshold":2.0,"audit_penalty":0.5,"chosen_on":"Oct-Dec 2024 plans only"}

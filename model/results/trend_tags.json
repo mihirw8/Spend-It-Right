@@ -1,0 +1,168 @@
+{
+ "tune": {
+  "all_briefs": {
+   "faster_growth": {
+    "Trend Scout": 0.24987091079558232,
+    "campaign hashtags": 0.2812562661327609,
+    "creator's most used": 0.07828183766075592,
+    "last month's fastest": -0.20998035984916097,
+    "own rising hashtag": 0.1680963210515134
+   },
+   "top_fifth": {
+    "Trend Scout": 0.3454964199825407,
+    "campaign hashtags": 0.38150565761602817,
+    "creator's most used": 0.15873665405827184,
+    "last month's fastest": 0.1982625296360599,
+    "own rising hashtag": 0.24350622661114768
+   },
+   "lead_over_most_used_ci": [
+    0.12,
+    0.21
+   ],
+   "lead_over_last_month_ci": [
+    0.393,
+    0.782
+   ]
+  },
+  "sunscreen": {
+   "faster_growth": {
+    "Trend Scout": 0.30555993701098405,
+    "campaign hashtags": 0.3407404570128705,
+    "creator's most used": 0.056139196036657735,
+    "last month's fastest": 0.24834471649997036,
+    "own rising hashtag": 0.22764182203788264
+   },
+   "top_fifth": {
+    "Trend Scout": 0.3448275862068966,
+    "campaign hashtags": 0.36419753086419754,
+    "creator's most used": 0.1388888888888889,
+    "last month's fastest": 0.5308641975308642,
+    "own rising hashtag": 0.3
+   },
+   "lead_over_most_used_ci": [
+    0.13,
+    0.378
+   ],
+   "lead_over_last_month_ci": [
+    -0.38,
+    0.665
+   ]
+  },
+  "by_date": [
+   [
+    0.163,
+    -0.031
+   ],
+   [
+    0.144,
+    -0.017
+   ],
+   [
+    0.204,
+    0.006
+   ],
+   [
+    0.148,
+    0.047
+   ],
+   [
+    0.157,
+    0.117
+   ],
+   [
+    0.247,
+    0.123
+   ],
+   [
+    0.351,
+    0.13
+   ],
+   [
+    0.297,
+    0.131
+   ],
+   [
+    0.343,
+    0.099
+   ],
+   [
+    0.278,
+    0.111
+   ]
+  ],
+  "creators_with_own_rising_hashtag": 0.6741854636591479
+ },
+ "test": {
+  "all_briefs": {
+   "faster_growth": {
+    "Trend Scout": 0.3595375567020547,
+    "campaign hashtags": 0.3851681800142128,
+    "creator's most used": 0.11302974412386813,
+    "last month's fastest": -0.08415675782842003,
+    "own rising hashtag": 0.2578416214740633
+   },
+   "top_fifth": {
+    "Trend Scout": 0.39146269274977946,
+    "campaign hashtags": 0.4260862266900598,
+    "creator's most used": 0.16574235585613614,
+    "last month's fastest": 0.27372547526997,
+    "own rising hashtag": 0.2518188913988099
+   },
+   "lead_over_most_used_ci": [
+    0.142,
+    0.314
+   ],
+   "lead_over_last_month_ci": [
+    0.22,
+    0.881
+   ]
+  },
+  "sunscreen": {
+   "faster_growth": {
+    "Trend Scout": 0.3525455688070054,
+    "campaign hashtags": 0.36374677160304647,
+    "creator's most used": 0.18970738553166888,
+    "last month's fastest": 0.32295920335768,
+    "own rising hashtag": 0.320942746426351
+   },
+   "top_fifth": {
+    "Trend Scout": 0.41379310344827586,
+    "campaign hashtags": 0.46511627906976744,
+    "creator's most used": 0.2169811320754717,
+    "last month's fastest": 0.5697674418604651,
+    "own rising hashtag": 0.26666666666666666
+   },
+   "lead_over_most_used_ci": [
+    -0.086,
+    0.347
+   ],
+   "lead_over_last_month_ci": [
+    -0.404,
+    2.769
+   ]
+  },
+  "by_date": [
+   [
+    0.463,
+    0.131
+   ],
+   [
+    0.375,
+    0.141
+   ],
+   [
+    0.152,
+    0.1
+   ],
+   [
+    0.272,
+    0.079
+   ],
+   [
+    0.29,
+    0.076
+   ]
+  ],
+  "creators_with_own_rising_hashtag": 0.5055147058823529
+ }
+}

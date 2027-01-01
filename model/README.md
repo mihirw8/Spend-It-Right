@@ -7,7 +7,7 @@ pip install -r requirements.txt
 ./reproduce.sh
 ```
 
-It downloads about 285 MB of public data and takes roughly 8 minutes on 4 cores with 16 GB of memory. Results are written to `results/`.
+It downloads about 285 MB of public data and takes roughly 12 minutes on 4 cores with 16 GB of memory. Results are written to `results/`.
 
 ## Data
 
@@ -23,6 +23,8 @@ Known gaps: follower counts are missing from 24 November to 1 December 2024 and 
 | `intel.py`, `test_intel.py` | Influencer Intel: gradient-boosted trees for the typical, low and high result |
 | `test_llm.py` | Compares with a language model's blind guesses (`results/llm_guesses.txt`) |
 | `trend.py`, `trend_groups.py` | Trend Scout: which hashtags and broad topics will grow over four weeks |
+| `trend_tags.py` | Trend Scout in the plan: which rising hashtags to ask each creator for, tested against the ones they use most |
+| `trend_views.py` | Checks whether rising hashtags raise views. They do not |
 | `auditor.py` | Campaign Auditor: sudden bursts, missing stretches, off-topic posts |
 | `planfeat.py`, `plan_model.py` | Influencer Intel on a planning date, before captions exist |
 | `policy.py`, `final_plan_test.py` | Chooses planner rules on October to December plans, tests on January and February |
@@ -41,7 +43,7 @@ Ten percent of creators are kept out of training and tuning. Plan models are ret
 
 ## How disagreements are settled
 
-Influencer Intel sets a creator's value: expected views per rupee. Trend Scout tilts it slightly and picks the topic to post about. If the Auditor finds unusual numbers, the value is halved and the creator gets one paid pilot post, with the money for a second post held until day 7. Breaking an "avoid" rule excludes a creator whatever the forecast.
+Influencer Intel sets a creator's value: expected views per rupee. Trend Scout decides what each creator is asked to make: the two fastest-rising hashtags on the brief, plus one rising hashtag the creator already uses. It never moves money, because posts with rising hashtags did not get more views in either period. An earlier version tilted values by broad topic forecasts; that was removed because those forecasts lost to assuming no change. If the Auditor finds unusual numbers, the value is halved and the creator gets one paid pilot post, with the money for a second post held until day 7. Breaking an "avoid" rule excludes a creator whatever the forecast.
 
 ## Known limits
 

@@ -126,28 +126,28 @@
   "ours": {
    "by_date": [
     806831,
-    1818615,
-    4817024,
+    1774921,
+    4814130,
     1962907,
     1415235
    ],
-   "total": 10820612,
-   "creators": 8.6,
+   "total": 10774024,
+   "creators": 8.8,
    "spent": 993600.0,
    "held": 4800.0,
    "biggest_share": 0.24
   },
   "without Influencer Intel (recent average)": {
    "by_date": [
-    682953,
-    857964,
+    681257,
+    825782,
     4656304,
     1396299,
-    748425
+    795247
    ],
-   "total": 8341945,
-   "creators": 14.4,
-   "spent": 985400.0,
+   "total": 8354889,
+   "creators": 14.6,
+   "spent": 985200.0,
    "held": 12000.0,
    "biggest_share": 0.24
   },
@@ -168,13 +168,13 @@
   "without Auditor": {
    "by_date": [
     868315,
-    1830480,
-    4772471,
+    1786786,
+    4769577,
     1962907,
     1415235
    ],
-   "total": 10849408,
-   "creators": 8.4,
+   "total": 10802820,
+   "creators": 8.6,
    "spent": 997000.0,
    "held": 0.0,
    "biggest_share": 0.24
@@ -225,20 +225,20 @@
    "recent median, no agents": {
     "ci": [
      -0.39,
-     5.63
+     5.35
     ],
-    "win_rate": 0.7466666666666667
+    "win_rate": 0.73
    },
    "recent average, no agents": {
     "ci": [
-     -0.13,
-     1.19
+     -0.14,
+     1.22
     ],
-    "win_rate": 0.9233333333333333
+    "win_rate": 0.9166666666666666
    },
    "most followed": {
     "ci": [
-     0.97,
+     1.01,
      10.62
     ],
     "win_rate": 1.0

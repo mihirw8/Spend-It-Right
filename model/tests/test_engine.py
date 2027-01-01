@@ -18,3 +18,9 @@ def test_plan_follows_the_model():
 def test_budget_cut_why_not_and_repeatable():
     b={'topics':{'gaming':1,'tech':.8}}; p=make_plan(d,b); assert p==make_plan(d,b); c=make_plan(d,{**b,'budget':6e5}); assert compare(p,c)['spent_change']<0
     w=why_not(d,b,p['rejected'][0]['id'],p); assert w['forced_plan'] is None or any(k['id']==w['id'] for k in w['forced_plan']['picks']); assert why_not(d,b,'nobody',p)['status']=='unknown_creator'
+def test_trend_scout_decides_hashtags_not_money():
+    b={'budget':1e6,'topics':{'skincare':1,'student':.7}}; o=make_plan(d,b); n=make_plan(d,{**b,'agents':{'trend':False}})
+    assert [(r['id'],r['amount']) for r in o['picks']]==[(r['id'],r['amount']) for r in n['picks']]
+    rising={g['tag'] for g in d['tags'] if g['rising']}
+    for r in o['picks']: a=r['ask_for']; assert a['campaign'] and {g['tag'] for g in a['campaign']+([a['own']] if a['own'] else [])}<=rising
+    assert all(not r['ask_for']['campaign'] for r in n['picks'])

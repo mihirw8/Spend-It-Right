@@ -72,11 +72,14 @@
    "id": "trend",
    "title": "Trend Scout",
    "numbers": {
-    "hits_of_10": 4.4,
-    "repeat_last_month": 1.0,
-    "chance": 2.0
+    "suggested_fast_growers": 0.391,
+    "usual_fast_growers": 0.166,
+    "chance": 0.2,
+    "suggested_growth": 0.36,
+    "usual_growth": 0.113,
+    "extra_views": 0.002
    },
-   "text": "4.4 of its top 10 hashtags became fast growers, against 1.0 when repeating last month and 2.0 by chance. Its broad topic forecasts did not beat assuming no change in the test period, so they only tilt the plan slightly."
+   "text": "39% of the hashtags it suggested became fast growers, against 17% of the ones the creators use most. Posts using a rising hashtag did not get more views, so it decides what to ask for and never moves money."
   },
   {
    "id": "auditor",
