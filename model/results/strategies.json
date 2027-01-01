@@ -1,0 +1,110 @@
+{
+ "views": {
+  "low": 0.154,
+  "mid": 0.594,
+  "high": 1.583,
+  "mean": 0.72,
+  "plans": 488,
+  "later_plans": 244,
+  "later_coverage": 0.914,
+  "tune": {
+   "views_m": 2.252,
+   "weak_week_m": 0.178,
+   "per_1000": 354.3,
+   "spent": 797967,
+   "fit": 0.49,
+   "creators": 8.4,
+   "beats_views": 0.0
+  },
+  "later": {
+   "views_m": 1.95,
+   "weak_week_m": 0.309,
+   "per_1000": 426.8,
+   "spent": 832090,
+   "fit": 0.482,
+   "creators": 8.8,
+   "beats_views": 0.0
+  }
+ },
+ "steady": {
+  "low": 0.157,
+  "mid": 0.609,
+  "high": 1.615,
+  "mean": 0.75,
+  "plans": 488,
+  "later_plans": 244,
+  "later_coverage": 0.914,
+  "tune": {
+   "views_m": 2.129,
+   "weak_week_m": 0.174,
+   "per_1000": 374.8,
+   "spent": 797768,
+   "fit": 0.503,
+   "creators": 8.1,
+   "beats_views": 0.422
+  },
+  "later": {
+   "views_m": 1.961,
+   "weak_week_m": 0.432,
+   "per_1000": 424.2,
+   "spent": 831980,
+   "fit": 0.505,
+   "creators": 7.9,
+   "beats_views": 0.48
+  }
+ },
+ "fit": {
+  "low": 0.144,
+  "mid": 0.584,
+  "high": 1.702,
+  "mean": 0.74,
+  "plans": 488,
+  "later_plans": 244,
+  "later_coverage": 0.889,
+  "tune": {
+   "views_m": 1.978,
+   "weak_week_m": 0.176,
+   "per_1000": 403.3,
+   "spent": 797783,
+   "fit": 0.612,
+   "creators": 8.3,
+   "beats_views": 0.32
+  },
+  "later": {
+   "views_m": 1.644,
+   "weak_week_m": 0.267,
+   "per_1000": 506.1,
+   "spent": 832102,
+   "fit": 0.629,
+   "creators": 8.2,
+   "beats_views": 0.25
+  }
+ },
+ "efficient": {
+  "low": 0.15,
+  "mid": 0.576,
+  "high": 1.613,
+  "mean": 0.716,
+  "plans": 488,
+  "later_plans": 244,
+  "later_coverage": 0.91,
+  "tune": {
+   "views_m": 2.123,
+   "weak_week_m": 0.176,
+   "per_1000": 333.4,
+   "spent": 707703,
+   "fit": 0.493,
+   "creators": 6.7,
+   "beats_views": 0.0
+  },
+  "later": {
+   "views_m": 1.81,
+   "weak_week_m": 0.292,
+   "per_1000": 420.1,
+   "spent": 760561,
+   "fit": 0.487,
+   "creators": 7.2,
+   "beats_views": 0.0
+  }
+ }
+}

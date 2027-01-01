@@ -55,7 +55,7 @@ def order_rate(text, asked=False):
     if m: d = _n(m[3], m[4]); return _n(m[1], m[2]) / d * 1000 if d else None
     p = percent(t)
     if p and (asked or re.search(r"views?|viewers?|conver", t)): return p * 1000
-    m = re.search(rf"^\D{{0,20}}{_N}\D{{0,20}}$", t) if asked else None
+    m = re.search(rf"^\D{{0,20}}{_N}\D{{0,20}}$", t) if asked and not re.search(r"budget|spend|cut|lakh|crore|creator|drop|₹|rs\b|%", t) else None
     return _n(m[1], m[2]) if m else None
 def amounts(text):
     """Every budget named in a comparison. "6, 8 and 12 lakh" shares its unit."""

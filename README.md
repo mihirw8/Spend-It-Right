@@ -28,6 +28,22 @@ Error is the average gap between predicted and real views on a log scale.
 
 **Reproduce it.** `cd model && pip install -r requirements.txt && ./reproduce.sh` downloads the data, trains every model and repeats every test in about 12 minutes. It needs macOS, Linux or WSL.
 
+## Goals: what changes and what doesn't
+Say what the campaign is for, in chat or in the first sentence, and the plan follows. With no goal named, the app assumes awareness and says so.
+
+| Goal | How creators are chosen |
+| --- | --- |
+| Awareness, launch | Most planned views per rupee. This is the tested default, and every published result uses it |
+| Steady views | Best low forecast per rupee |
+| Trust, product understanding | Planned views per rupee times the square of topic fit, a stand-in, because trust itself isn't in the data |
+| Cheapest views | The default, without creators who give under half the plan's average |
+| Sales, profit, new customers | The same creators, because nothing in the data links a creator to orders. With the manager's own profit and order rate, the plan can keep only creators who pay back |
+| Website visits, comments, repeat customers | The same creators, with advice on what to measure |
+
+No goal lifts a limit or an avoid rule. `model/strategies.py` measured the three other ways on 488 past plans and 244 later ones ([results](model/results/strategies.json)). On later plans, steady views brought 1% more real views than the default and close topic fit 16% fewer, and cheapest views cost 2% less per thousand. Steady views is therefore a cautious preference, not a proven protection.
+
+Sales targets, drop-off and payback are arithmetic on figures the manager types. They are read by rules on the server and are left out of what a language model is sent.
+
 ## Data
 [TikTok Creator and Video Engagement (1M)](https://huggingface.co/datasets/lingbow/tiktok-video-engagement-1m): 1,035,817 posts by 4,926 creators, June 2024 to March 2025. Its licence is [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/), which allows non-commercial use with credit. The raw data is not in this repository, and creators appear under random numbers. Creator prices are simulated.
 

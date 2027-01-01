@@ -5,7 +5,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
-from core import brain as B, understand as U, llm
+from core import brain as B, understand as U, business as G, cmo, llm
 from core.say import F, render, plain
 from core.fmt import inr, num, pct
 
@@ -23,9 +23,13 @@ class State(BaseModel):
     topics: Dict[str, float] = {}; avoid: List[str] = []; budget: float = Field(ge=B.MIN_BUDGET, le=B.MAX_BUDGET)
     include: List[str] = Field([], max_length=60); exclude: List[str] = Field([], max_length=300); spread: bool = False; no_mega: bool = False
     max_price: Optional[float] = None; asked: bool = False; last: Optional[str] = None
-    max_posts: Optional[int] = Field(None, ge=1, le=3); profit: Optional[float] = Field(None, gt=0, le=1e7); rate: Optional[float] = Field(None, gt=0, le=1000); asking: Optional[Literal["profit", "rate"]] = None
+    max_posts: Optional[int] = Field(None, ge=1, le=3); profit: Optional[float] = Field(None, gt=0, le=1e7); rate: Optional[float] = Field(None, gt=0, le=1000); asking: Optional[Literal["profit", "rate", "aov", "clicks"]] = None
+    goal: Optional[Literal[tuple(cmo.GOALS)]] = None; goal2: Optional[Literal[tuple(cmo.GOALS)]] = None; goal_pair: Optional[List[Literal[tuple(cmo.GOALS)]]] = Field(None, min_length=2, max_length=2); stage: Optional[Literal[tuple(cmo.STAGES)]] = None
+    target: Optional[float] = Field(None, gt=0, le=1e11); target_orders: Optional[float] = Field(None, gt=0, le=1e9); aov: Optional[float] = Field(None, gt=0, le=1e7); ctr: Optional[float] = Field(None, gt=0, le=1); cvr: Optional[float] = Field(None, gt=0, le=1); extra: Optional[float] = Field(None, ge=0, le=1)
+    seen: Optional[Dict[Literal["views", "clicks", "orders", "carts"], float]] = None; payback: bool = False; results: Optional[Dict[str, float]] = Field(None, max_length=60)
     def clean(self):
         s = self.model_dump(); s["topics"] = {k: min(1, max(.05, v)) for k, v in s["topics"].items() if k in B.TOPIC}; s["avoid"] = [r for r in s["avoid"] if r in B.RISK]
+        s["results"] = {i: v for i, v in (s["results"] or {}).items() if i in B.BY and cmo.ok_num(v, 0, 1e10)} or None; s["seen"] = {k: v for k, v in (s["seen"] or {}).items() if cmo.ok_num(v, 0, 1e12)} or None
         for k in ("include", "exclude"): s[k] = [i for i in s[k] if i in B.BY]
         return s
 class Turn(BaseModel):
@@ -36,8 +40,8 @@ LABELS_T = ", ".join(f"{k} ({v})" for k, v in B.TOPIC.items()); LABELS_R = ", ".
 def sheet(s, p):
     """Everything the language model may mention, as named slots."""
     T = p["totals"]; f = dict(budget=F(inr(s["budget"]), "you"), expected=F(num(T["expected_views"]), "model"), total_low=F(num(T["low"]), "model"), total_high=F(num(T["high"]), "model"), spent=F(inr(T["spent"]), "price"), held=F(inr(T["held"]), "price"), unspent=F(inr(T["unspent"]), "calc"), creators=F(T["creators"], "calc"), posts=F(T["posts"], "calc"), cost_per_1000=F(B.cpm(T["spent"], T["expected_views"]), "price"))
-    if s.get("profit"): f["profit_per_order"] = F(inr(s["profit"]), "you")
-    L = [f"{k} = {v['v']}" for k, v in f.items()]
+    g, how = cmo.goal_of(s)
+    L = [f"{k} = {v['v']}" for k, v in f.items()] + [f"Business goal: {cmo.label(g)} ({'stated by the manager' if how == 'you' else 'assumed'}). Creators are ranked for it by: {B.STRATEGIES[cmo.strategy(s)]}. We predict views only, never sales, clicks or trust."]   # the manager's own sales figures stay on this server
     def add(r, where):
         i = r["id"]; c = B.BY[i]; x = r["per_post"]; g = {"name": F(B.name(i, s["topics"]), "data"), "price": F(inr(r["price_per_post"]), "price"), "typical": F(num(x["mid"]), "model"), "low": F(num(x["low"]), "model"), "high": F(num(x["high"]), "model"), "planned": F(num(x["avg"]), "model"), "usual": F(num(c["usual"]), "data"), "followers": F(num(c["followers"]), "data"), "fit": F(pct(r["fit"]), "data")}
         if "amount" in r: g["amount"] = F(inr(r["amount"]), "price"); g["total_views"] = F(num(r["expected_views"]), "model"); g["cost_per_1000"] = F(B.cpm(r["amount"], r["expected_views"]), "price")
@@ -47,7 +51,7 @@ def sheet(s, p):
     for r in p["rejected"][:6]: add(r, "left out, " + r["reason"])
     for k, ch, what in (("one_post_each", {"max_posts": 1}, "if each creator got only one post"), ("spread_wider", {"spread": True}, "if the money were spread wider")):
         q = B.plan_of({**s, **ch})["totals"]; f[f"{k}_views"] = F(num(q["expected_views"]), "model"); f[f"{k}_creators"] = F(q["creators"], "calc"); L.append(f"{k}_views = {num(q['expected_views'])}, {k}_creators = {q['creators']}: {what}")
-    f["max_posts_each"] = F(p["brief"]["max_posts"], "calc"); f["max_share"] = F(pct(p["brief"]["max_share"]), "calc"); L.append(f"max_posts_each = {p['brief']['max_posts']}, max_share = {pct(p['brief']['max_share'])}: the most any one creator can get. Creators are ranked by planned views per rupee. A repeat post wins when it beats the next creator's first post on value, and it's only booked if the first post does well.")
+    f["max_posts_each"] = F(p["brief"]["max_posts"], "calc"); f["max_share"] = F(pct(p["brief"]["max_share"]), "calc"); L.append(f"max_posts_each = {p['brief']['max_posts']}, max_share = {pct(p['brief']['max_share'])}: the most any one creator can get. A repeat post wins when it beats the next creator's first post on value, and it's only booked if the first post does well.")
     for n, x in enumerate(p.get("campaign_tags") or []): f[f"tag{n}"] = F("#" + x["tag"], "model"); f[f"tag{n}_faster"] = F(pct(x["growth"] - 1), "model"); L.append(f"tag{n} = #{x['tag']}, a hashtag every creator is asked for; tag{n}_faster = {pct(x['growth'] - 1)}, how much faster than a typical hashtag it should grow in four weeks. Never say hashtags bring more views: our test found they don't.")
     L += ["'planned' is what the plan counts on per post; 'typical' is the middle result. Ranges are 80% ranges: about eight in ten past results landed in a range like that. Say it as what happened on past plans, never as a promise about this one. All the data is past TikTok posts and all prices are simulated. Always give total_low and total_high with expected. unspent is money the plan can't use well, so never call it available or left to allocate. Views are counted seven days after posting. Plan date is 13 January 2025."] + [f"Not finished, don't rely on it: {x}" for x in B.META.get("placeholders", [])]
     return "\n".join(L), f
@@ -66,24 +70,36 @@ def finish(answer, p, facts):
 def out(s, p, old=None, say=None, offers=(), **k):
     return dict(state=s, view=B.view(s, p), changes=B.changes(old, p, s) if old and old is not p else None, reply=say, offers=list(offers), **k)
 
+def opening(text):
+    """The goal, stage and business figures already in the first message."""
+    g, h, ask = G.goal_in(text, first=True); t, rest = G.target_in(text); seen, clash = G.results_in(text); a = {**t}
+    if g: a.update(dict(goal_pair=[g, h]) if ask else dict(goal=g, goal2=h))
+    elif t: a["goal"] = "sales"
+    if G.stage_in(text): a["stage"] = G.stage_in(text)
+    if v := G.aov_in(rest): a["aov"] = v
+    if len(seen) > 1 and not clash: a["seen"] = seen
+    return a
+
 @app.post("/api/turn")
 def turn(t: Turn, req: Request):
     ip = (req.headers.get("x-forwarded-for") or (req.client.host if req.client else "")).split(",")[0]; text = t.text.strip()
     if t.state is None:
         full = f"{t.goal}. {text}" if t.goal else text
         if not full: return JSONResponse({"error": "empty"}, 400)
-        g = U.sure_goal(full) or (llm.goal(full, LABELS_T, LABELS_R) if may_use_llm(ip) else None) or U.goal(full)
+        lean = G.without_figures(full)  # sales targets and past results are read here by rules, and never sent to a language model
+        g = U.sure_goal(full) or U.sure_goal(lean) or (llm.goal(lean, LABELS_T, LABELS_R) if may_use_llm(ip) else None) or U.goal(lean)
         tp = {k: v for k, v in g["topics"].items() if k in B.TOPIC}
         if not tp: return {"ask": "What are you launching, and who is it for?", "goal": full[:600]}
         if not g["money"]: return {"ask": "What can you spend in total?", "goal": full[:600]}
         if not B.MIN_BUDGET <= g["money"] <= B.MAX_BUDGET: return {"ask": f"I can plan for anything from {inr(B.MIN_BUDGET)} to {inr(B.MAX_BUDGET)}. What can you spend?", "goal": full[:600]}
-        g["topics"] = tp; g["profit"] = U.profit_in(full)[0]; s = B.new_state(full, g); p = B.plan_of(s); return out(s, p)
+        g["topics"] = tp; g["profit"] = U.profit_in(full)[0]; g.update(opening(full)); s = B.new_state(full, g); p = B.plan_of(s); return out(s, p)
     s = t.state.clean(); p = B.plan_of(s); first = p; acts, answer, facts = None, None, {}
     if t.action: acts = [t.action]
+    elif biz := G.read(text, s): acts = biz
     elif own := U.own_numbers(text, s): acts = own
     elif sure := U.sure_reply(text, s): acts = sure
     elif may_use_llm(ip):
-        sh, facts = sheet(s, p); r = llm.reply(text, s, sh, facts, "\n".join(h[:400] for h in t.history), LABELS_T, LABELS_R)
+        sh, facts = sheet(s, p); r = llm.reply(text, s, sh, facts, "\n".join(h[:400] for h in t.history if not G.private(h)), LABELS_T, LABELS_R)
         if r:
             acts, answer = r
             if not U.compound(text): acts = U.hold(text, acts)
@@ -93,7 +109,8 @@ def turn(t: Turn, req: Request):
         if llm.ready() and llm.resting() and acts == [{"type": "other"}]: acts = [{"type": "busy"}]
     say, offers, compare, card = [], [], None, None; s["asking"] = None
     for a in acts[:4]:
-        if a.get("type") in ("undo", "approve", "history"): return {"do": a["type"]}
+        if a.get("type") == "brief" and "write" not in a and may_use_llm(ip): a = {**a, "write": llm.creative}
+        if a.get("type") in ("undo", "approve", "history", "memo"): return {"do": a["type"]}
         try: s, tx, f, offers, p = B.act(a, s, p)
         except (KeyError, TypeError, ValueError, AttributeError): s, tx, f, offers, p = B.act({"type": "other"}, s, p)
         compare = f.pop("_compare", None) or compare; card = f.pop("_card", None) or card; say += ([{"t": " "}] if say else []) + render(tx, f)
@@ -105,6 +122,12 @@ def approve(s: State):
     """Approves the plan these settings make. The answer names that exact plan, and results are shown for no other."""
     p = B.plan_of(s.clean())
     return {"approval": B.approval(p)} if p["picks"] else JSONResponse({"error": "nothing to approve"}, 400)
+class Memo(BaseModel): state: State; approval: Optional[str] = Field(None, max_length=64)
+@app.post("/api/memo")
+def memo(m: Memo):
+    """The one-page memo for this exact plan. It only says approved when the approval belongs to this plan."""
+    s = m.state.clean(); p = B.plan_of(s)
+    return cmo.memo(s, p, m.approval) if p["picks"] else JSONResponse({"error": "nothing to write up"}, 400)
 class Approved(BaseModel): state: State; approval: str = Field(max_length=64)
 @app.post("/api/outcome")
 def outcome(a: Approved):

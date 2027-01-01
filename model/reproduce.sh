@@ -15,5 +15,6 @@ python final_plan_test.py test # plans against the most-followed, and with each 
 python trend_tags.py           # Trend Scout: hashtags it suggests in plans
 python trend_views.py          # do rising hashtags raise views?
 python calibrate.py           # how far whole plans miss
+python strategies.py         # ways of choosing for other goals, measured the same way
 python build.py               # engine/data.json, outcomes.json, evidence.json
 python -m pytest -q tests

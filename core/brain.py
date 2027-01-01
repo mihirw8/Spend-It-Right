@@ -2,7 +2,7 @@
 import hashlib, json, math, pathlib, re, sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "engine"))
-from spendright.plan import load, make_plan, compare, why_not as engine_why_not, most_followed_plan, fit as engine_fit
+from spendright.plan import load, make_plan, compare, why_not as engine_why_not, most_followed_plan, fit as engine_fit, STRATEGIES
 from core.fmt import inr, num, pct
 from core.say import F, render, tag
 from core import understand as U
@@ -15,7 +15,8 @@ def unfinished(k): return k in META.get("placeholders", [])
 def _opt(name):
     p = ROOT / "engine" / name
     return json.loads(p.read_text(encoding="utf-8")) if p.exists() else None
-EVIDENCE = _opt("evidence.json"); _OUT = None
+EVIDENCE = _opt("evidence.json"); STRATEGY = _opt("strategies.json") or {}; _OUT = None
+META["strategy_ranges"] = {k: v["range"] for k, v in STRATEGY.items() if "range" in v}
 for _c in (EVIDENCE or {}).get("checks", []): _c["text"] = re.sub(r"₹([\d,]+\d)", lambda m: inr(int(m[1].replace(",", ""))), _c["text"])  # lakh grouping, like the rest of the page
 CHEAPEST = min(c["price"] for c in DATA["creators"])
 def outcomes():
@@ -42,7 +43,8 @@ def brief_of(s):
     if s.get("max_price"): b["max_price"] = s["max_price"]
     if s.get("no_mega"): b["max_mega"] = 0
     if s.get("max_posts"): b["max_posts"] = s["max_posts"]
-    return b
+    from core import cmo
+    return cmo.extend(b, s)
 def plan_of(s): return make_plan(DATA, brief_of(s))
 
 # ---------- what the manager sees ----------
@@ -112,8 +114,11 @@ def row(r, s):
     stop = ("If the first post gets fewer than {{low}} views by day {{day}}, " + ("stop there and " if r["posts"] > 1 or r["held"] else "") + "" + ("move the {{held}} I'm holding to the next creator in line." if r["held"] else "don't book the next one." if r["posts"] > 1 else "don't book them again."))
     return dict(id=r["id"], name=name(r["id"], s["topics"]), decision=r["decision"], posts=r["posts"], amount=r["amount"], held=r["held"], amount_text=inr(r["amount"]), held_text=inr(r["held"]),
         followers=num(r["followers"]), views=num(r["expected_views"]), ask=f"Ask for {ask}" + (" with " if asked_tags(r) else "."), tags=["#" + x["tag"] for x in asked_tags(r)], cpm=cpm(r["amount"], r["expected_views"]), fair=_fair(r, s, f), share=(r["amount"] + r["held"]) / s["budget"], topic=t, asked=r["id"] in s["include"],
-        why=render(why, f), doubt=render(doubt, f) if doubt else None, agents=[dict(label=a, agent=b, text=_fill(x, f, flags)) for a, b, x in agents], flag=[g for x in flags for g in tag(x["text"] + " ", "data")], stop=render(stop, f), flagged=bool(flags))
+        why=render(why, f), doubt=render(doubt, f) if doubt else None, agents=[dict(label=a, agent=b, text=_fill(x, f, flags)) for a, b, x in agents], jobs=_jobs(r, s), flag=[g for x in flags for g in tag(x["text"] + " ", "data")], stop=render(stop, f), flagged=bool(flags))
 
+def _jobs(r, s):
+    from core import cmo
+    return [cmo.ROLES[k] for k in cmo.roles(r, s)]
 def _all(w): return render("".join(w[0]), w[1])
 def _fair(r, s, f):
     x = fair(r, s)
@@ -134,6 +139,8 @@ def left_out(s, plan):
         if r["reason"] in ("budget", "share_limit") and len(out) < 3:
             add(r["id"], "Next in line. " + ("One post would go over the limit for a single creator." if r["reason"] == "share_limit" else "First to come in if you add money or someone drops out."), {})
     for r in plan["rejected"]:
+        if r["reason"] == "no_payback" and len(out) < 3: add(r["id"], "Costs more than your own order rate and profit say they'd bring back.", {}); break
+    for r in plan["rejected"]:
         if r["reason"] == "low_value" and len(out) < 3: add(r["id"], "Too few views for the price, at {{v}} per thousand rupees. I'd rather leave the money unspent.", dict(v=F(f"{r['views_per_rupee'] * 1000:,.0f}", "calc"))); break
     return out
 
@@ -149,7 +156,10 @@ def risks(s, plan):
 
 def question(s, plan):
     """Ask one thing, and only when the answer would move a lot of the money."""
-    if s.get("asked") or not plan["picks"]: return None
+    from core import cmo
+    if s.get("goal_pair") and plan["picks"]:
+        g, h = s["goal_pair"]; return dict(text=f"Which matters more right now, {low(cmo.label(g))} or {low(cmo.label(h))}?", yes=dict(label=f"{cmo.label(g)} first", action={"type": "goal", "goal": g, "goal2": h}, effect=render("You mentioned both, and the plan can only put one first. Until you choose, I'm aiming for the most views.", {})), no=dict(label=f"{cmo.label(h)} first", action={"type": "goal", "goal": h, "goal2": g}))
+    if s.get("asked") or not plan["picks"] or s.get("payback"): return None
     opts = []; tp = s["topics"]; T = plan["totals"]["expected_views"]
     def effect(alt):
         d = compare(plan, alt); dv = alt["totals"]["expected_views"] - T
@@ -181,7 +191,8 @@ def view(s, plan):
     T = plan["totals"]; n = T["creators"]; pilots = sum(r["decision"] == "pilot" for r in plan["picks"])
     f = dict(n=F(count(n, "creator"), "calc"), v=F(num(T["expected_views"]), "model"), lo=F(num(T["low"]), "model"), hi=F(num(T["high"]), "model"), held=F(inr(T["held"]), "price"), p=F(pilots, "calc"), sp=F(inr(T["spent"]), "price"), left=F(inr(T["unspent"]), "calc"))
     hold = (" {{held}} stays on hold until the trial post reports." if T["held"] else "") + (" I'd leave {{left}} unspent, because nobody else who fits would earn enough views for it." if T["unspent"] > .05 * s["budget"] else "")
-    return dict(reading=reading(s), budget=s["budget"], budget_text=inr(s["budget"]),
+    from core import cmo
+    return dict(focus=cmo.focus(s, plan), reading=reading(s), budget=s["budget"], budget_text=inr(s["budget"]),
         head=render("Back {{n}} and expect about {{v}} views.", f) if n else render("No creator fits this brief yet.", {}),
         sub=render("In our tests on past plans, about eight in ten real totals landed in a range like this one, {{lo}} to {{hi}}. Views are counted seven days after each post." + hold, f) if n else render("Try a wider topic, a bigger budget, or fewer things to avoid.", {}),
         under=render("In our tests on past plans, about eight in ten real totals landed in a range like this. Views are counted seven days after each post." + hold, f) if n else None,
@@ -198,10 +209,13 @@ def changes(old, new, s):
                 changed=[dict(id=x["id"], name=nm(x["id"]), frm=inr(x["from"]), to=inr(x["to"])) for x in d["changed"] if x["from"] != x["to"]])
 
 # ---------- turns ----------
+def cmo_fields():
+    from core import cmo
+    return dict(cmo.BUSINESS)
 def new_state(text, a):
     tp = {k: v for k, v in (a.get("topics") or {}).items() if k in TOPIC}
     av = [r for r in dict.fromkeys((a.get("avoid") or []) + U.caution(tp)) if r in RISK]
-    return dict(text=text[:600], product=a.get("product"), audience=a.get("audience"), topics=tp, avoid=av, budget=float(a["money"]), include=[], exclude=[], spread=False, no_mega=False, max_price=None, asked=False, last=None, max_posts=None, profit=a.get("profit"), rate=None, asking=None)
+    return dict(text=text[:600], product=a.get("product"), audience=a.get("audience"), topics=tp, avoid=av, budget=float(a["money"]), include=[], exclude=[], spread=False, no_mega=False, max_price=None, asked=False, last=None, max_posts=None, profit=a.get("profit"), rate=None, asking=None, **{**cmo_fields(), **{k: a[k] for k in cmo_fields() if a.get(k) is not None}})
 
 def _delta(old, new, s):
     """What moved, in one or two sentences, for any re-plan."""
@@ -233,9 +247,34 @@ def act(a, s, plan):
         if m < old and ov:
             f.update(bc=F(pct(1 - m / old), "calc"), vc=F(pct(max(0, 1 - nv / ov)), "calc")); tailtxt = " So {{bc}} less money costs {{vc}} of the views" + (", because the weakest value went first." if 1 - nv / ov < 1 - m / old - .02 else ". The strongest creators are also the dearest, so they had to be trimmed too." if 1 - nv / ov >= 1 - m / old else ".")
         return s, lead + t + tailtxt, f, [], new
+    from core import cmo
+    if k == "goal": return cmo.set_goal(a, s, plan, plan_of)
+    if k == "aim": return cmo.aim(s, plan)
+    if k == "payback": return cmo.payback(a, s, plan, plan_of)
+    if k == "stage": return cmo.set_stage(a, s, plan, plan_of)
+    if k == "forget": return cmo.forget(s, plan, plan_of)
+    if k == "known": return cmo.known(s, plan)
+    if k == "target": return cmo.target(a, s, plan)
+    if k == "diagnose": return cmo.diagnose(a, s, plan)
+    if k == "atrate": return cmo.at_rate(s, plan)
+    if k == "brief": return cmo.brief(a, s, plan, a.get("write"))
+    if k == "experiment": return cmo.experiment(s, plan)
+    if k == "observed": return cmo.observed(a, s, plan)
+    if k == "rates":
+        if cmo.ok_num(a.get("ctr"), 1e-6, 1): s["ctr"] = a["ctr"]
+        if cmo.ok_num(a.get("cvr"), 1e-6, 1): s["cvr"] = a["cvr"]
+        if s.get("ctr") and s.get("cvr"): s["rate"] = s["ctr"] * s["cvr"] * 1000; return cmo.target({}, s, plan) if s.get("target") or s.get("target_orders") else cmo.at_rate(s, plan)
+        return same("Thanks. And out of the people who click, what share of them buy?")
+    if k == "roles":
+        L = cmo.role_split(s, plan); f = {}
+        if not L: return same("There's nobody in the plan yet.")
+        for i, x in enumerate(L): f[f"n{i}"], f[f"m{i}"] = x["posts"], x["money"]
+        return same("Here's a job for every post. " + " ".join(f"{x['name']}: {{{{n{i}}}}}, {{{{m{i}}}}}." for i, x in enumerate(L)) + " First posts get people to notice you, and later posts from the same creator explain more or ask for the order. This is my suggestion for the content. It doesn't come from the model and it moves no money.", f)
     if k in ("worth", "rate", "fair_fee"):
         if a.get("profit"): s["profit"] = float(a["profit"])
-        if a.get("rate"): s["rate"] = float(a["rate"])
+        if a.get("rate"):
+            s.update(rate=float(a["rate"]), ctr=None, cvr=None)
+            if (s.get("target") or s.get("target_orders")) and not s.get("profit") and .001 <= s["rate"] <= 1000: return cmo.target({}, s, plan)
         if not plan["picks"]: return same("There's nobody in the plan yet, so there's nothing to weigh up.")
         if not s.get("profit"): s["asking"] = "profit"; return same("I can work that out, but I won't guess your sales. How many rupees of profit do you make on one order, after your costs?")
         if s["profit"] < 1 or s["profit"] > 1e7: s["profit"] = None; s["asking"] = "profit"; return same("That doesn't look like the profit on one order. What is it in rupees?")
@@ -250,7 +289,8 @@ def act(a, s, plan):
             return same(f"At most {{{{x}}}} a post for {nm(i)}. That's my {{{{v}}}} planned views at your {{{{r}}}} orders per thousand and {{{{p}}}} profit. Their simulated price is {{{{c}}}}, so " + ("they're worth it on those figures." if pr <= x else "I'd bargain or pass."), dict(x=F(inr(about(x)), "calc"), v=F(num((r or {"per_post": c["pred"]})["per_post"]["avg"]), "model"), r=F(f"{s['rate']:.3g}", "you"), p=F(inr(s["profit"]), "you"), c=F(inr(pr), "price")))
         over = [r for r in plan["picks"] if r["price_per_post"] > fair(r, s)]; t, f = worth(s, plan); f.update(o=F(f"{len(over)} of {len(plan['picks'])}", "calc"))
         tail = " {{o}} creators cost more than that makes back. Open any creator to see the most they're worth paying." if over else " Every creator costs less than they should bring back. Open any of them to see the most they're worth paying."
-        return same((t[2].strip() if k == "rate" else t[0] + t[2]) + tail, f)
+        pays = [dict(label="Keep only creators who pay back", action={"type": "payback", "on": True})] if over and not s.get("payback") else []
+        return same((t[2].strip() if k == "rate" else t[0] + t[2]) + tail, f, pays)
     if k == "cost":
         if not plan["picks"]: return same("There's nobody in the plan yet.")
         R = sorted(plan["picks"], key=lambda r: r["amount"] / max(1, r["expected_views"])); T = plan["totals"]; one = lambda r: F(cpm(r["amount"], r["expected_views"]), "price")

@@ -44,6 +44,11 @@ def answer(a, s, plan):
     if q == "real": return "The posts, views and follower counts are real, from public TikTok accounts. The view forecasts come from our own model, trained on those posts. The prices are simulated. The data stops in early {{y}}, so I plan as if today were {{d}}.", dict(y=F("2025", "data"), d=F("13 January 2025", "data")), []
     if not P: return "There's nobody in the plan yet, so there's nothing to explain. Try a wider topic or a bigger budget.", {}, []
     big = max(P, key=lambda r: r["amount"]); f = dict(v=F(num(T["expected_views"]), "model"), lo=F(num(T["low"]), "model"), hi=F(num(T["high"]), "model"), n=F(B.count(len(P), "creator"), "calc"), cap=F(cap, "calc"), share=F(pct(share), "calc"), all=F(B.cpm(T["spent"], T["expected_views"]), "price"))
+    from core import cmo
+    def proof(f):
+        """The published plan test, but only for the way of planning it measured."""
+        if cmo.usual(s): return tests("plan", f)
+        t, g = cmo.tested(cmo.strategy(s)); f.update(g); return t or "My published tests used the plan without the rule that creators must pay back."
     def spread():
         """The offer that answers most worries about leaning on a few people."""
         if s.get("spread"): return " The money is already spread as wide as I'd take it.", {}, []
@@ -54,10 +59,10 @@ def answer(a, s, plan):
         f.update(ps=F(sum(r["posts"] for r in P), "calc"), sp=F(inr(T["spent"]), "price"), h=F(inr(T["held"]), "price"))
         return "{{n}} and {{ps}} posts, for {{sp}}." + (" Another {{h}} is on hold for a trial creator." if T["held"] else "") + " I expect about {{v}} views in all, and most likely somewhere between {{lo}} and {{hi}}.", f, []
     if q == "expected": return "Expected views are my best estimate for the whole plan: {{v}}. It's an average, and one post taking off can lift it a lot. The range is {{lo}} to {{hi}}. On past plans, about eight in ten real totals landed in a range like it. A trial means I'd pay for one post first, because something in that creator's numbers needs checking.", f, []
-    if q == "good_plan": return "It's the best plan I can find for your budget and limits, but not a sure thing. I expect {{v}} views, and it could be anywhere from {{lo}} to {{hi}}. " + tests("plan", f) + " The main doubts are the prices, which are simulated, and the fact that my data has no posts marked as ads.", f, [offer("What could go wrong?", type="risks")]
+    if q == "good_plan": return "It's the best plan I can find for your budget and limits, but not a sure thing. I expect {{v}} views, and it could be anywhere from {{lo}} to {{hi}}. " + proof(f) + " The main doubts are the prices, which are simulated, and the fact that my data has no posts marked as ads.", f, [offer("What could go wrong?", type="risks")]
     if q == "vs_famous":
         m = B.most_followed_plan(B.DATA, B.brief_of(s))["totals"]; f.update(mv=F(num(m["expected_views"]), "model"), mn=F(B.count(m["creators"], "creator"), "calc")); d = T["expected_views"] / max(1, m["expected_views"])
-        return "With the same budget, the most-followed creators who fit would give you {{mn}} and about {{mv}} expected views. This plan expects {{v}}" + (". " if d > 1 else ", which is no better this time. ") + tests("plan", f), f, []
+        return "With the same budget, the most-followed creators who fit would give you {{mn}} and about {{mv}} expected views. This plan expects {{v}}" + (". " if d > 1 else ", which is no better this time. ") + (proof(f) if cmo.usual(s) else ""), f, []
     if q == "avoided":
         L = B.left_out(s, plan)[:3]; out = []
         for i, x in enumerate(L): f[f"o{i}"] = x["text"]; out.append(x)
@@ -140,10 +145,10 @@ def answer(a, s, plan):
         if b:
             f.update(bf=F(num(b["followers"]), "data"), bp=F(inr(b["price"]), "price"), bc=F(B.cpm(b["price"], b["pred"]["avg"]), "price")); worse = b["price"] / max(1, b["pred"]["avg"]) > T["spent"] / max(1, T["expected_views"])
             t += f"The biggest I left out is {nm(b['id'])}, with {{{{bf}}}}. They cost {{{{bp}}}} a post, which works out at {{{{bc}}}} per thousand views against {{{{all}}}} for this plan. " + ("" if worse else "They're fair value, but one post takes a large share of your budget. "); off = [offer(f"Show what adding {nm(b['id'])} changes", type="why_not", who=b["id"])]
-        return t + tests("plan", f), f, off
+        return t + (proof(f) if cmo.usual(s) else ""), f, off
     if q == "how_chosen":
         ok = [c for c in B.BY.values() if B.engine_fit(c, s["topics"]) >= plan["brief"]["min_fit"]]; f.update(tot=F(B.plainnum(len(B.BY)), "data"), ok=F(B.plainnum(len(ok)), "data"))
-        return "I started with {{tot}} creators and kept the {{ok}} who really post about your topics. Then I forecast each one's next post, divided it by the price, and backed the best value first. Anyone with odd numbers gets a single trial post, and nobody gets more than {{cap}} posts or {{share}} of the budget. Followers don't count towards the ranking.", f, [offer(f"Show {n}", type="evidence", agent=i) for i, n in (("intel", "Influencer Intel"), ("auditor", "Campaign Auditor"))]
+        return ("I started with {{tot}} creators and kept the {{ok}} who really post about your topics. Then I forecast each one's next post, divided it by the price, and backed " + {"views": "the best value first.", "steady": "those with the best low forecast first, because your goal is steady views.", "fit": "those closest to your topics first, because of your goal.", "efficient": "the best value first, leaving out anyone who costs more than twice the average per view."}[cmo.strategy(s)] + (" I also dropped anyone who wouldn't pay back on your own figures." if s.get("payback") else "") + " Anyone with odd numbers gets a single trial post, and nobody gets more than {{cap}} posts or {{share}} of the budget. Followers don't count towards the ranking."), f, [offer(f"Show {n}", type="evidence", agent=i) for i, n in (("intel", "Influencer Intel"), ("auditor", "Campaign Auditor"))]
     if q == "best":
         r = min([x for x in P if x["decision"] != "pilot"] or P, key=value); pil = [x for x in P if x["decision"] == "pilot" and value(x) < value(r)]; f.update(c=F(B.cpm(r["amount"], r["expected_views"]), "price"), rv=F(num(r["expected_views"]), "model"), am=F(inr(r["amount"]), "price"))
         bv = max(P, key=lambda x: x["expected_views"]); f.update(bv=F(num(bv["expected_views"]), "model"))
@@ -157,10 +162,11 @@ def answer(a, s, plan):
         if s.get("spread"): opts.append(("If I back the strongest creators harder", dict(spread=False), offer("Back the strongest harder", type="spread", on=False)))
         if s.get("max_price"): opts.append(("Without the price cap", dict(max_price=None), offer("Lift the price cap", type="max_price", money=None)))
         f["nb"] = F(inr(b2), "calc"); L = []; off = []
+        if cmo.strategy(s) != "views": opts.append(("If you aimed for the most views", dict(goal="awareness"), offer("Aim for most views", type="goal", goal="awareness")))
         for i, (lead, ch, o) in enumerate(opts[-2:] if len(opts) > 2 else opts):
             new, g, tail = what_if(s, plan, **ch)
             if new["totals"]["expected_views"] > 1.01 * T["expected_views"]: f.update({k + str(i): v for k, v in g.items()}); L.append(f"{lead}, I'd expect " + tail.replace("}}", f"{i}}}}}") + "."); off.append(o)
-        t = "I'm being careful. Past plans built on raw forecasts came in lower than hoped, so I cut every estimate before showing you {{v}}. It could still reach {{hi}} if a post takes off. " if q == "low_views" else "This is already the most views I can find for the money within your limits. "
+        t = "I'm being careful. Past plans built on raw forecasts came in lower than hoped, so I cut every estimate before showing you {{v}}. It could still reach {{hi}} if a post takes off. " if q == "low_views" else ("This is already the most views I can find for the money within your limits. " if cmo.usual(s) else f"Your goal is {B.low(cmo.label(cmo.goal_of(s)[0]))}, so this plan gives up some views for it. ")
         return t + (" ".join(L) if L else "More money or wider topics are the ways to raise it."), f, off
     if q in ("range", "guarantee"):
         return ("No, I can't promise a number. " if q == "guarantee" else "Because one post can take off or go nowhere, and nobody can say which beforehand. ") + "I expect {{v}} views, with a range of {{lo}} to {{hi}}. On past plans, about eight in ten real totals landed in a range like that, but this one could still fall outside. " + (tests("plan_range", f) if q == "guarantee" else "It's wide because past results really were that spread out.") + (" Plan around the low end, and treat anything above it as a bonus." if q == "guarantee" else ""), f, []

@@ -35,7 +35,8 @@ class Topic(BaseModel):
     id: str
     importance: Literal["high", "medium", "low"]
 class Action(BaseModel):
-    type: Literal["budget", "why_not", "why", "include", "exclude", "topics", "avoid", "allow", "spread_wider", "bet_bigger", "no_mega", "max_price", "keep", "agents", "pays_for_itself", "fair_fee", "compare_budgets", "cost_per_view", "compare_creators", "history", "question", "post_limit", "undo", "approve"]
+    type: Literal["budget", "why_not", "why", "include", "exclude", "topics", "avoid", "allow", "spread_wider", "bet_bigger", "no_mega", "max_price", "keep", "agents", "pays_for_itself", "fair_fee", "compare_budgets", "cost_per_view", "compare_creators", "history", "question", "post_limit", "undo", "approve", "set_goal", "diagnose", "sales_target", "creator_brief", "memo", "post_roles", "experiment"]
+    goal: Optional[Literal["awareness", "launch", "efficient_exposure", "reliable_visibility", "consideration", "trust", "engagement", "traffic", "acquisition", "sales", "profit", "retention"]] = None
     about: Optional[Literal[tuple(ABOUT())]]
     posts: Optional[int]
     money_quote: Optional[str]
@@ -119,6 +120,22 @@ product and audience are short noun phrases in the manager's words, lower case, 
     q = _quoted(g.money_quote, text)
     return {"type": "goal", "product": g.product, "audience": g.audience, "topics": {t.id: W[t.importance] for t in g.topics}, "avoid": g.avoid, "money": money(q or U.profit_in(text)[1], bare=1000 if q else 10_000)}
 
+class Lines(BaseModel):
+    opening: str
+    message: str
+    call_to_action: str
+CLAIM = re.compile(r"\b(?:best|number one|guarantee\w*|proven|clinical\w*|dermatolog\w*|doctor\w*|cure\w*|heal\w*|treat\w*|prevent\w*|cancer|safest|miracle|instant\w*|permanent\w*|approved by|scientific\w*|risk[- ]free|better than|lose weight|burn fat|free|discount|sale|off)\b", re.I)
+def creative(x):
+    """A hook, a message and a call to action for one post. It sees the product and topic only, never a figure or a creator. None if it breaks a rule."""
+    sys = """Write three short lines for a creator who will make one short video about a product.
+opening: what happens or is said in the first three seconds, as an instruction to the creator. message: the single idea the video should leave behind. call_to_action: what viewers are asked to do.
+Write each as one plain sentence, specific to the product and audience. Use no digits, prices, discounts, statistics, health or performance claims, comparisons with other brands or promises. Don't say anything about the creator's style or audience. Don't mention anything on the avoid list. No hashtags, no quotation marks, no em dashes."""
+    try: r = ask(sys, json.dumps(x), Lines)
+    except Exception: return None
+    L = [" ".join(t.split()) for t in (r.opening, r.message, r.call_to_action)]
+    ok = all(8 < len(t) < 220 and not re.search(r"[\d₹%#\u2014<>]", t) and not CLAIM.search(t) and not U.risks_in(t) for t in L)
+    return L if ok else None
+
 def reply(text, state, sheet, facts, history, topics, risks):
     """Returns (actions, answer) or None. answer is text with {{slots}} that has passed the no-invented-figures check."""
     sys = f"""You work beside a brand manager on a creator spending plan. Read their message and return actions, an answer, or both.
@@ -134,6 +151,8 @@ Actions change the plan or open a prepared explanation. Our planner does the ari
 - question: a question or worry about the plan, in any wording or broken English. Set about to the closest id below, and creators if they name one. These answers come from the plan's real figures, so prefer them to writing your own.
 {chr(10).join(f'  {k}: {v}' for k, v in ABOUT().items())}
 - post_limit: they clearly ask for a limit on posts per creator. Set posts.
+- set_goal: they tell you what the campaign is for. Set goal: efficient_exposure is the cheapest views, reliable_visibility is steady views, consideration is understanding the product, acquisition is new customers. Only when they state it, never from a question.
+- diagnose: they have views or visits but few sales and wonder why. sales_target: they want to know what a sales figure would take. creator_brief: what one creator should film or say, with their id in creators. memo: a page for a CEO, CFO or boss to sign. post_roles: what each post is for. experiment: what to test first.
 - keep: they are happy with the current choice. agents: what each agent changed or where they disagreed. undo. approve: only when they clearly sign off the plan.
 Topic ids: {topics}
 Risk ids: {risks}
@@ -175,6 +194,11 @@ def _action(a, text, state):
     if k == "question": return {"type": "ask", "about": a.about, "ids": a.creators} if a.about else None
     if k == "post_limit": return {"type": "max_posts", "n": a.posts} if a.posts and a.posts > 0 and re.search(rf"\b(?:{a.posts}|one|two|three|single|only|once|twice)\b", text, re.I) else None
     if k == "pays_for_itself": return {"type": "worth"}
+    if k == "set_goal": return {"type": "goal", "goal": a.goal} if a.goal else None
+    if k == "diagnose": return {"type": "diagnose"}
+    if k == "sales_target": return {"type": "target"}
+    if k == "creator_brief": return {"type": "brief", "ids": a.creators}
+    if k == "post_roles": return {"type": "roles"}
     if k == "fair_fee": return {"type": k, "ids": a.creators}
     if k == "compare_budgets": return {"type": "budgets", "amounts": U.amounts(text)}
     if k == "compare_creators": return {"type": "duo", "ids": a.creators + ([state["last"]] if len(a.creators) == 1 and state.get("last") else [])}

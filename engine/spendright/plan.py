@@ -3,13 +3,17 @@ Standard library only. Every number returned comes from the data file or from ar
 Prices are SIMULATED. Public functions: load, make_plan, why_not, compare."""
 import json, math, copy
 DEFAULT_BRIEF={'budget':1_000_000,'topics':{},'avoid':[],'min_creators':4,'max_mega':2,'max_posts':3,'max_share':0.35,
-  'min_fit':0.15,'include':[],'exclude':[],'max_price':None,'min_value':0.7,'agents':{'trend':True,'intel':True,'auditor':True}}
+  'min_fit':0.15,'include':[],'exclude':[],'max_price':None,'min_value':0.7,'strategy':'views','min_return':None,'agents':{'trend':True,'intel':True,'auditor':True}}
 MEGA_PRICE=300_000
+# How creators are ranked. 'views' is the tested default and every published result uses it. The others change only the order, or how
+# much a view may cost. They never lift a limit, an avoid rule or the Auditor's trial rule.
+STRATEGIES={'views':'most planned views per rupee','steady':'highest low forecast per rupee','fit':'planned views per rupee times the square of topic fit','efficient':'most planned views per rupee, without creators who give under half the plan\'s average'}
 def load(path):
     with open(path) as f: return json.load(f)
 def _brief(b):
     o=copy.deepcopy(DEFAULT_BRIEF); ag={**o['agents'],**(b or {}).get('agents',{})}; o.update(b or {}); o['agents']=ag
     if not isinstance(o['budget'],(int,float)) or not math.isfinite(o['budget']) or o['budget']<=0: raise ValueError('budget must be a positive number of rupees')
+    if o['strategy'] not in STRATEGIES: raise ValueError('unknown strategy')
     return o
 def fit(c,topics):
     """Share of the creator's recent posts on the brief's topics, weighted by importance (0 to 1)."""
@@ -46,16 +50,21 @@ def evaluate(data,brief):
         bad=[r for r in brief['avoid'] if c['risks'].get(r,0)>=data['meta'].get('risk_share',0.1)]   # the manager's rule, so it holds even with the Auditor switched off
         status='excluded' if bad or c['id'] in brief['exclude'] else 'off_brief' if f<brief['min_fit'] and c['id'] not in brief['include'] else 'pilot' if au['status']=='check' else 'ok'
         if brief['max_price'] and c['price']>brief['max_price'] and status!='excluded': status='over_price'   # a price limit also holds for creators the manager asked for
-        v=base*tm*am
-        out.append({'c':c,'topic':post_topic(c,brief['topics']),'fit':f,'growth':g,'trend_mult':tm,'audit_mult':am,'value':v,'ratio':v/c['price'],'status':status,'risk_hits':bad,'audit':au})
+        v=base*tm*am; rank=v if brief['strategy'] in('views','efficient') else c['pred']['low']*am if brief['strategy']=='steady' else v*f*f
+        out.append({'c':c,'topic':post_topic(c,brief['topics']),'fit':f,'growth':g,'trend_mult':tm,'audit_mult':am,'value':v,'ratio':v/c['price'],'rank':rank/c['price'],'status':status,'risk_hits':bad,'audit':au})
     return out
 def _allocate(ev,b):
+    if b['strategy']=='efficient':   # first see what the plan would pay on average, then refuse anyone worth less than half of that
+        base,_=_allocate(ev,{**b,'strategy':'views'}); paid=sum(k['posts']*k['e']['c']['price'] for k in base); got=sum(k['posts']*k['e']['value'] for k in base)
+        for e in ev: e.pop('lost',None)
+        b={**b,'strategy':'views','min_value':max(b['min_value'],got/paid/2 if paid else 0)}
     left=b['budget']; cap=b['max_share']*b['budget']; picks=[]; mega=0; held=0
-    order=sorted([e for e in ev if e['status'] in('ok','pilot')],key=lambda e:(e['c']['id'] not in b['include'],-e['ratio'],e['c']['id']))
+    order=sorted([e for e in ev if e['status'] in('ok','pilot')],key=lambda e:(e['c']['id'] not in b['include'],-e['rank'],e['c']['id']))
     for e in order:
         p=e['c']['price']; big=p>=MEGA_PRICE
         if big and mega>=b['max_mega']: e['lost']='mega_limit'; continue
         if e['ratio']<b['min_value'] and e['c']['id'] not in b['include']: e['lost']='low_value'; continue
+        if b['min_return'] and e['c']['pred']['avg']/p<b['min_return'] and e['c']['id'] not in b['include']: e['lost']='no_payback'; continue   # costs more than the manager's own figures say it brings back
         # disagreement rule: suspicious numbers -> one pilot post now, money for a second post held until the checkpoint
         n=0; top=min(2,b['max_posts']) if e['status']=='pilot' else b['max_posts']
         while n<top and (n+1)*p<=cap and p<=left: n+=1; left-=p
@@ -78,9 +87,9 @@ def make_plan(data,brief,_light=False):
          'warnings':[w for w in (['fewer_than_min_creators'] if len(rows)<b['min_creators'] else [])+(['no_creator_fits'] if not rows else [])]}
     if _light: return out
     # 80% range measured on whole past plans (real total / expected total), not built from the creators' ranges
-    k=data['meta']['plan_range']; out['totals'].update(low=round(out['totals']['expected_views']*k['low']),high=round(out['totals']['expected_views']*k['high']))
+    k=data['meta'].get('strategy_ranges',{}).get(b['strategy']) or data['meta']['plan_range']; out['totals'].update(low=round(out['totals']['expected_views']*k['low']),high=round(out['totals']['expected_views']*k['high']))
     got={r['id'] for r in rows}; out['campaign_tags']=campaign_tags(data,b['topics']) if b['agents']['trend'] else []
-    rej=sorted([e for e in ev if e['c']['id'] not in got and e['status'] in('ok','pilot','excluded','over_price') and e['fit']>=b['min_fit']],key=lambda e:-e['ratio'])[:12]
+    rej=sorted([e for e in ev if e['c']['id'] not in got and e['status'] in('ok','pilot','excluded','over_price') and e['fit']>=b['min_fit']],key=lambda e:-e['rank'])[:12]
     out['rejected']=[{'id':e['c']['id'],'reason':e.get('lost') or ('avoid:'+','.join(e['risk_hits']) if e['risk_hits'] else e['status']),'price_per_post':e['c']['price'],'per_post':e['c']['pred'],'views_per_rupee':round(e['c']['pred']['avg']/e['c']['price'],2),'fit':round(e['fit'],2),'audit':e['audit']} for e in rej]
     out['agent_effect']={a:_effect(data,b,out,a) for a in('trend','intel','auditor')}
     return out

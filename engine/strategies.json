@@ -1,0 +1,47 @@
+{
+ "steady": {
+  "range": {
+   "low": 0.225,
+   "high": 2.317
+  },
+  "later_coverage": 0.914,
+  "plans": 488,
+  "later_plans": 244,
+  "text": "On {{n}} later plans it brought {{d}} more real views than my usual way, so it's a cautious choice and not a proven shield against flops.",
+  "figures": {
+   "n": "244",
+   "d": "1%"
+  }
+ },
+ "fit": {
+  "range": {
+   "low": 0.207,
+   "high": 2.442
+  },
+  "later_coverage": 0.889,
+  "plans": 488,
+  "later_plans": 244,
+  "text": "On {{n}} later plans it brought {{d}} fewer real views than my usual way.",
+  "figures": {
+   "n": "244",
+   "d": "16%"
+  }
+ },
+ "efficient": {
+  "range": {
+   "low": 0.215,
+   "high": 2.314
+  },
+  "later_coverage": 0.91,
+  "plans": 488,
+  "later_plans": 244,
+  "text": "On {{n}} later plans a thousand real views cost {{d}} less than my usual way.",
+  "figures": {
+   "n": "244",
+   "d": "2%"
+  }
+ },
+ "views": {
+  "note": "the default keeps the range in data.json"
+ }
+}

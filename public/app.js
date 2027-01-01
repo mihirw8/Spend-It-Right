@@ -8,7 +8,7 @@ const words = segs => (segs || []).map(g => g.v ?? g.t).join("");
 const HUES = ["#8fd0f0", "#f7b3d2", "#cfe08a", "#f6bd8f", "#cabdf7", "#9fe0cf"];
 const EX = ["We're launching a sunscreen for college students and we have ₹10 lakh.", "A budget gaming headset for students. We can spend ₹8 lakh, and nothing violent please.", "High-protein snack bars for working adults, ₹5 lakh."];
 const MINE = "spend-it-right-v2";
-let cur = null, past = [], talk = [], goal = null, approved = null, real = null, busy = false, openRows = new Set(), showAll = false, testsOpen = false;
+let cur = null, past = [], talk = [], goal = null, approved = null, real = null, busy = false, openRows = new Set(), showAll = false, testsOpen = false, aimOpen = false;
 
 /* opening screen */
 { let d = ""; const N = 26; for (const [R, A, n, c] of [[196, 88, 9, N], [92, 22, 14, 12]]) for (let k = 0; k < c; k++) { let p = ""; for (let i = 0; i <= 540; i++) { const t = i * Math.PI / 270, r = R + A * Math.sin(n * t + k * 2 * Math.PI / c) * Math.cos(k * Math.PI / c * 2); p += (i ? "L" : "M") + (r * Math.cos(t)).toFixed(1) + " " + (r * Math.sin(t)).toFixed(1); } d += `<path d="${p}Z"/>`; } $("#rosette").innerHTML = d; }
@@ -59,7 +59,12 @@ function row(r, hue, ch) {
   <div class="num v"><b>${esc(r.views)}</b><small>views</small></div>
   <div class="num c"><b>${esc(r.cpm)}</b><small>per 1,000</small></div>
   <button type="button" class="more" data-more="${esc(r.id)}" aria-expanded="${o}" aria-label="More about ${esc(r.name)}">${CHEV}</button>
-  ${o ? `<div class="deep">${r.agents.map(a => `<div><h4>${esc(a.label)}<small>${esc(a.agent)}</small></h4>${say(a.text)}</div>`).join("")}<div class="end"><span>${say(r.stop)}${r.fair ? `<br>${say(r.fair.text)}` : ""}</span>${approved ? "" : `<button type="button" class="small" data-drop="${esc(r.id)}" data-name="${esc(r.name)}">Drop them</button>`}</div></div>` : ""}</article>`;
+  ${o ? `<div class="deep">${r.jobs?.length ? `<p class="job">${r.jobs.length > 1 ? "Suggested jobs, in order" : "Suggested job"}: ${esc(r.jobs.join(", then ").toLowerCase())}.</p>` : ""}${r.agents.map(a => `<div><h4>${esc(a.label)}<small>${esc(a.agent)}</small></h4>${say(a.text)}</div>`).join("")}<div class="end"><span>${say(r.stop)}${r.fair ? `<br>${say(r.fair.text)}` : ""}</span>${approved ? "" : `<button type="button" class="small" data-brief="${esc(r.id)}" data-name="${esc(r.name)}">Write their brief</button><button type="button" class="small" data-drop="${esc(r.id)}" data-name="${esc(r.name)}">Drop them</button>`}</div></div>` : ""}</article>`;
+}
+// what the plan is aiming for, and the one place to change it. The same change works in chat
+function aim(f) {
+  const opt = (L, k) => L.map(o => `<button type="button" data-${k}="${esc(o.id)}" data-name="${esc(o.label)}" aria-pressed="${o.on}">${esc(o.label)}</button>`).join("");
+  return `<details class="aim"${aimOpen ? " open" : ""}><summary><span>Goal</span><b>${esc(f.label)}${f.second ? `, then ${esc(f.second.toLowerCase())}` : ""}</b>${f.note ? `<small>${esc(f.note)}</small>` : ""}<i>${approved ? "" : "Change"}</i></summary>${approved ? "" : `<div><p>What should this campaign do? The choice of creators changes with it.</p><div class="opts">${opt(f.options, "goal")}</div><p>Where is the company now?</p><div class="opts">${opt(f.stages, "stage")}</div>${f.known.length ? `${f.known.some(x => !/^(goal|stage)$/.test(x.id)) ? `<p>What you've told me</p><ul>${f.known.filter(x => !/^(goal|stage)$/.test(x.id)).map(x => `<li>${esc(x.name)}: ${say(x.text)}</li>`).join("")}</ul>` : ""}<button type="button" class="wipe" data-do="forget">Forget my business details</button>` : ""}</div>`}</details>`;
 }
 const PH = { audit: "checking creators' numbers", trends: "the topic forecast" };
 function draw() {
@@ -69,15 +74,15 @@ function draw() {
   const held = v.rows.filter(r => r.held), sample = v.rows[0];
   P.innerHTML = (approved ? `<section class="signed"><h1>Approved: ${esc(v.spent_text)} across ${v.rows.length} creator${v.rows.length > 1 ? "s" : ""}.</h1>
     <ol><li>Get real quotes before you book. The prices here are simulated.</li><li>Book the first post with each creator and count views after seven days.</li>${sample ? `<li>${say(sample.stop).replace("If the first post gets", `For ${esc(sample.name)}, if the first post gets`)} Each creator below has their own mark.</li>` : ""}${held.length ? `<li>Keep ${esc(v.held_text)} back until the trial posts report.</li>` : ""}</ol>
-    <div>${v.can_replay && !real ? '<button type="button" data-do="replay">See what really happened</button>' : ""}<button type="button" class="alt" data-do="copy">Copy the plan</button><button type="button" class="alt" data-do="print">Print or save as PDF</button><button type="button" class="alt" data-do="reopen">Change something</button></div></section>${real ? replay() : ""}${past.length ? `<details class="tests"><summary>How we got here</summary>${history(versions())}</details>` : ""}` : "") +
-  `<section class="top"><div class="in"><p class="reading">${say(v.reading)} ${approved ? "" : '<button type="button" data-do="correct">Not quite right?</button>'}</p>${approved ? "" : `<h1>${say(v.head)}</h1>`}${v.range ? spread(v.range) : ""}<p class="sub">${say(v.under || v.sub)}</p><p class="basis">Based on past TikTok posts up to 13 January 2025. Prices are simulated, not real quotes.</p>
+    <div>${v.can_replay && !real ? '<button type="button" data-do="replay">See what really happened</button>' : ""}<button type="button" class="alt" data-do="memo">Memo for the CEO or CFO</button><button type="button" class="alt" data-do="copy">Copy the plan</button><button type="button" class="alt" data-do="print">Print or save as PDF</button><button type="button" class="alt" data-do="reopen">Change something</button></div></section>${real ? replay() : ""}${past.length ? `<details class="tests"><summary>How we got here</summary>${history(versions())}</details>` : ""}` : "") +
+  `<section class="top"><div class="in"><p class="reading">${say(v.reading)} ${approved ? "" : '<button type="button" data-do="correct">Not quite right?</button>'}</p>${v.focus && !approved ? aim(v.focus) : ""}${approved ? "" : `<h1>${say(v.head)}</h1>`}${v.range ? spread(v.range) : ""}<p class="sub">${say(v.under || v.sub)}</p><p class="basis">Based on past TikTok posts up to 13 January 2025. Prices are simulated, not real quotes.</p>
    ${v.few ? '<p class="note">This is fewer than four creators, so one quiet week would hurt. A wider topic or more budget would help.</p>' : ""}
   ${v.rows.length ? `<div class="money" role="group" aria-label="Where the money goes"><div id="strip-slot"></div><p class="key">${Object.entries(hue).map(([t, c]) => `<span><i style="--c:${c}"></i>${esc(v.rows.find(r => r.topic === t).name.replace(/ creator \d+$/, ""))}</span>`).join("")}${v.held ? '<span><i class="h"></i>On hold until the trial post reports</span>' : ""}<span>${esc(v.budget_text)} in all. Prices are simulated.</span></p>${ph.length ? `<p class="note">Still being built: ${esc(ph.join(" and "))}. Don't rely on those parts yet.</p>` : ""}</div>` : ""}</div></section>
   ${v.rows.length && !approved ? `<p class="crew">Three agents shaped this plan. See the evidence from ${[["intel", "Influencer Intel"], ["trend", "Trend Scout"], ["auditor", "Campaign Auditor"]].map(([k, n], i) => `${i === 2 ? " and " : i ? ", " : ""}<button type="button" data-agent="${k}" data-name="${n}">${n}</button>`).join("")}.</p>` : ""}
   ${v.worth ? `<section class="worth"><h2>Will it pay for itself?</h2><p>${say(v.worth)}</p><p class="soft">Your figures, not a sales forecast.</p></section>` : ""}
   ${ch && (ch.added.length || ch.removed.length || ch.changed.length) ? `<section class="diff"><h2>What changed</h2><dl>${ch.removed.length ? `<dt>Out</dt><dd>${names(ch.removed)}</dd>` : ""}${ch.added.length ? `<dt>In</dt><dd>${names(ch.added)}</dd>` : ""}${ch.changed.length ? `<dt>Changed</dt><dd>${ch.changed.map(x => `${esc(x.name)} (${esc(x.frm)}, now ${esc(x.to)})`).join(", ")}</dd>` : ""}</dl></section>` : ""}
   ${v.question && !approved ? `<section class="ask"><h2>${esc(v.question.text)}</h2><p>${say(v.question.yes.effect)}</p><div><button type="button" data-q="yes">${esc(v.question.yes.label)}</button><button type="button" data-q="no">${esc(v.question.no.label)}</button></div></section>` : ""}
-  ${v.rows.length ? `<section><h2 class="big">Who I'd back</h2>${few.map(r => row(r, hue, ch)).join("")}${few.length < v.rows.length ? `<button type="button" class="small all" data-do="all">Show ${v.rows.length - few.length} smaller bets</button>` : ""}</section>` : ""}
+  ${v.rows.length ? `<section><h2 class="big">Who I'd back</h2>${v.focus?.roles.length ? `<p class="jobs">${v.focus.roles.map(x => `<span><b>${esc(x.name)}</b> ${say([x.posts])}, ${say([x.money])}</span>`).join("")}<small>A suggested job for each post.</small></p>` : ""}${few.map(r => row(r, hue, ch)).join("")}${few.length < v.rows.length ? `<button type="button" class="small all" data-do="all">Show ${v.rows.length - few.length} smaller bets</button>` : ""}</section>` : ""}
   <section class="two"><div class="out"><h2 class="big">Who I left out</h2><ul>${v.left_out.map(x => `<li><div><b>${esc(x.name)}</b><br>${say(x.text)}</div>${approved ? "" : `<button type="button" class="small" data-why="${esc(x.id)}" data-name="${esc(x.name)}">Why not?</button>`}</li>`).join("") || "<li>Nobody else fits this brief.</li>"}</ul></div>
   ${v.risks.length ? `<div class="wrong"><h2 class="big">What could prove me wrong</h2><ul>${v.risks.map(x => `<li>${say(x)}</li>`).join("")}</ul></div>` : ""}</section>
   ${v.tests?.length ? `<details class="tests"${testsOpen ? " open" : ""}><summary>How I've been tested</summary><p>On real posts from ${esc(v.test_dates)}, which the model never saw in training.</p><dl>${v.tests.map(t => `<div><dt>${esc(t.title)}</dt><dd>${say(t.text)}</dd></div>`).join("")}</dl></details>` : ""}
@@ -97,6 +102,7 @@ function card(c) {
   if (!c) return "";
   if (c.kind === "history") return history(c.versions);
   if (c.kind === "duo") return `<table class="duo"><thead><tr><td></td>${c.names.map(n => `<th scope="col">${esc(n)}</th>`).join("")}</tr></thead><tbody>${c.rows.map(([h, xs]) => `<tr><th scope="row">${esc(h)}</th>${xs.map(x => `<td>${say(x)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+  if (c.kind === "brief") return `<div class="sheet"><h3>${esc(c.title)}</h3><dl>${c.rows.map(([h, x]) => `<dt>${esc(h)}</dt><dd contenteditable="plaintext-only" role="textbox" aria-label="${esc(h)}" spellcheck="false">${esc(words(x))}</dd>`).join("")}</dl><button type="button" data-copy>Copy this brief</button></div><p class="aside">${esc(c.note)}</p>`;
   return `<dl class="proof">${c.rows.map(([h, x]) => `<dt>${esc(h)}</dt><dd>${say(x)}</dd>`).join("")}</dl><p class="aside">${esc(c.note)}</p>`;
 }
 // every version of the plan, with the message that led to it
@@ -115,8 +121,8 @@ function versus(v) { const m = Math.max(v.ours, v.theirs, 1); return `<div class
 function chips() {
   const v = cur.view, c = [], b = v.budget, r = n => "₹" + n.toLocaleString("en-IN");
   if (b > 60000) c.push(`Cut the budget to ${r(Math.round(b * .6 / 10000) * 10000)}`);
-  if (v.left_out.length) c.push("Why not the most followed one?"); { const t = [...v.rows].sort((a, x) => x.amount - a.amount).map(x => +x.id.slice(1)); if (t.length > 1) c.push(`Compare creators ${t[0]} and ${t[1]}`); } c.push("Compare budgets", "Will it pay for itself?", "What could go wrong?"); if (!cur.state.spread) c.push("Make it safer"); c.push("What did each agent change?", "How sure are you?");
-  $("#chips").innerHTML = c.map(x => `<button type="button">${esc(x)}</button>`).join("");
+  if (v.left_out.length) c.push("Why not the most followed one?"); const g = v.focus?.id; if (["sales", "profit", "acquisition", "traffic"].includes(g)) c.unshift("Where do buyers drop off?", cur.state.target ? "Will it pay for itself?" : "I have a sales target"); else if (g === "awareness") c.splice(1, 0, "I want sales"); c.push("Write a brief for the biggest bet", "Write a memo for my CFO", "Compare budgets", "Will it pay for itself?", "What could go wrong?"); if (!cur.state.spread) c.push("Make it safer"); c.push("What did each agent change?");
+  $("#chips").innerHTML = [...new Set(c)].map(x => `<button type="button">${esc(x)}</button>`).join("");
 }
 function reply(wait) {
   const L = $("#log"), n = talk.length - 1;
@@ -132,7 +138,7 @@ async function send(text, action) {
   talk.push({ you: text, me: [] }); reply(true); $("#plan").classList.add("busy"); const slow = setTimeout(() => { const d = $(".dots"); if (d) d.textContent = "Thinking it over. Open questions can take a few seconds"; }, 1500);
   try {
     const r = await post("/api/turn", { text, action, state: cur.state, history });
-    if (r.do) { talk.pop(); r.do === "undo" ? undo() : r.do === "history" ? showHistory(text) : approve(); }
+    if (r.do) { talk.pop(); r.do === "undo" ? undo() : r.do === "history" ? showHistory(text) : r.do === "memo" ? (reply(), memo()) : approve(); }
     else {
       const moved = JSON.stringify({ ...r.state, last: 0, asked: 0, asking: 0 }) !== JSON.stringify({ ...cur.state, last: 0, asked: 0, asking: 0 });
       const why = moved ? text : cur.why; if (moved) past.push({ state: cur.state, view: cur.view, why: cur.why }); else r.changes = null;
@@ -149,12 +155,22 @@ async function approve() {
   catch { talk.push({ you: "Approve plan", me: [{ t: "I couldn't record your approval, so the plan is still open. Try again." }] }); b.disabled = false; reply(); }
 }
 
+// the memo is written by the server from this exact plan, and says approved only if this plan was
+async function memo() {
+  const M = $("#memo"); let m; try { m = await post("/api/memo", { state: cur.state, approval: approved }); } catch { talk.push({ you: "Write the memo", me: [{ t: "I couldn't write the memo just now. Try again in a moment." }] }); reply(); return; }
+  M.innerHTML = `<div class="bar"><button type="button" data-m="print">Print or save as PDF</button><button type="button" data-m="close">Close</button></div><article><p class="stamp${m.approved ? " yes" : ""}">${esc(m.status)}</p><h1>${esc(m.title)}</h1>${m.sections.slice(0, 3).map(part).join("")}
+   <table><thead><tr><th scope="col">Creator</th><th scope="col">Posts</th><th scope="col">Cost</th>${m.sums.held ? '<th scope="col">Held</th>' : ""}<th scope="col">Expected views</th></tr></thead><tbody>${m.table.map(r => `<tr><th scope="row">${esc(r.name)}</th><td>${r.posts}</td><td>${esc(r.amount)}</td>${m.sums.held ? `<td>${esc(r.held)}</td>` : ""}<td>${esc(r.views)}</td></tr>`).join("")}</tbody><tfoot><tr><th scope="row">Total</th><td>${m.sums.posts}</td><td>${esc(m.sums.amount)}</td>${m.sums.held ? `<td>${esc(m.sums.held)}</td>` : ""}<td>${esc(m.sums.views)}</td></tr></tfoot></table>
+   ${m.sections.slice(3).map(part).join("")}<p class="ref">Plan ${esc(m.mark)}, data ${esc(m.data)}. Creator names are hidden. Every figure comes from the plan itself.</p></article>`;
+  M.showModal(); M.scrollTop = 0;
+}
+const part = s => `<section><h2>${esc(s.title)}</h2>${s.lines.map(l => `<p>${esc(words(l))}</p>`).join("")}</section>`;
+$("#memo").onclick = e => { const k = e.target.dataset.m; if (k === "close" || e.target === $("#memo")) $("#memo").close(); else if (k === "print") print(); };
 $("#say").onsubmit = e => { e.preventDefault(); const i = $("#say-text"), t = i.value; i.value = ""; send(t); };
 $("#chips").onclick = e => { const b = e.target.closest("button"); if (b) send(b.textContent); };
-$("#plan").addEventListener("toggle", e => { if (e.target.matches(".tests")) testsOpen = e.target.open; }, true);
+$("#plan").addEventListener("toggle", e => { if (e.target.matches(".tests")) testsOpen = e.target.open; if (e.target.matches(".aim")) aimOpen = e.target.open; }, true);
 $("#saved").onclick = () => showHistory("Show the history"); $("#undo").onclick = undo; $("#approve").onclick = approve;
 $("#fresh").onclick = () => { try { localStorage.removeItem(MINE); } catch {} cur = null; goal = null; $("#work").hidden = true; $("#start").hidden = false; $("#ask").hidden = true; $("#goal-text").value = ""; $("#goal-text").focus(); };
-$("#log").onclick = e => { const t = talk.at(-1), u = e.target.closest("[data-budget]"); if (u) return send(`Use ${u.dataset.text}`, { type: "budget", money: +u.dataset.budget }); if (e.target.closest(".x")) { t.shut = true; reply(); } const o = e.target.closest("[data-offer]"); if (o) { const x = t.offers[o.dataset.offer]; if (x.dismiss) { t.shut = true; reply(); } else send(x.label, x.action); } };
+$("#log").onclick = e => { const k = e.target.closest("[data-copy]"); if (k) { const L = [...k.parentNode.querySelectorAll("h3,dt,dd")].map(x => x.tagName === "DT" ? x.textContent + ": " : x.textContent + "\n").join(""); navigator.clipboard.writeText(L).then(() => k.textContent = "Copied", () => k.textContent = "Copying is blocked here"); return; } const t = talk.at(-1), u = e.target.closest("[data-budget]"); if (u) return send(`Use ${u.dataset.text}`, { type: "budget", money: +u.dataset.budget }); if (e.target.closest(".x")) { t.shut = true; reply(); } const o = e.target.closest("[data-offer]"); if (o) { const x = t.offers[o.dataset.offer]; if (x.dismiss) { t.shut = true; reply(); } else send(x.label, x.action); } };
 $("#plan").onclick = async e => {
   const b = e.target.closest("button"); if (!b || b.classList.contains("fig")) return; const d = b.dataset;
   if (d.more) { openRows.has(d.more) ? openRows.delete(d.more) : openRows.add(d.more); draw(); $(`[data-more="${d.more}"]`)?.focus(); }
@@ -162,9 +178,14 @@ $("#plan").onclick = async e => {
   else if (d.agent) send(`Show ${d.name}'s evidence`, { type: "evidence", agent: d.agent });
   else if (d.why) send(`Why not ${d.name}?`, { type: "why_not", who: d.why });
   else if (d.drop) send(`Drop ${d.name}`, { type: "exclude", ids: [d.drop] });
-  else if (d.q) { const q = cur.view.question; d.q === "yes" ? send(q.yes.label, q.yes.action) : send(q.no.label, { type: "keep" }); }
+  else if (d.q) { const q = cur.view.question; d.q === "yes" ? send(q.yes.label, q.yes.action) : send(q.no.label, q.no.action || { type: "keep" }); }
   else if (d.do === "all") { showAll = true; draw(); }
   else if (d.do === "correct") { const i = $("#say-text"); i.value = "Actually, focus on "; i.focus(); }
+  else if (d.goal) { aimOpen = false; send(`Make the goal ${d.name.toLowerCase()}`, { type: "goal", goal: d.goal }); }
+  else if (d.stage) { aimOpen = false; send(`We're at this stage: ${d.name.toLowerCase()}`, { type: "stage", stage: d.stage }); }
+  else if (d.brief) send(`Write a brief for ${d.name}`, { type: "brief", ids: [d.brief] });
+  else if (d.do === "forget") send("Forget my business details", { type: "forget" });
+  else if (d.do === "memo") memo();
   else if (d.do === "print") print();
   else if (d.do === "reopen") { approved = null; real = null; draw(); }
   else if (d.do === "copy") { const v = cur.view, t = [`Creator plan, ${v.budget_text} (simulated prices)`, words(v.reading), words(v.sub), "", ...v.rows.map(r => `${r.name}: ${r.posts} post${r.posts > 1 ? "s" : ""}, ${r.amount_text}${r.held ? `, ${r.held_text} held` : ""}. Expect ${r.views} views. ${r.ask}${(r.tags || []).join(", ")}${r.tags?.length ? "." : ""} ${words(r.stop)}`)].join("\n"); try { await navigator.clipboard.writeText(t); b.textContent = "Copied"; } catch { b.textContent = "Copying is blocked here"; } }

@@ -195,3 +195,21 @@ body.done .strip .hold{background:repeating-linear-gradient(135deg,var(--c) 0 4p
 .tests summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-size:20px;font-weight:650}.tests summary::after{content:"+";margin-inline-start:auto;font-size:26px;font-weight:400}.tests[open] summary::after{content:"\2212"}
 .tests dl{display:grid;grid-template-columns:1fr 1fr;gap:18px clamp(28px,5vw,64px);margin:14px 0 18px}.tests dt{font-weight:650}.tests dd{margin:0}
 @media(max-width:720px){.vs>div{grid-template-columns:1fr auto}.vs .track{grid-column:1/-1;grid-row:2}.tests dl{grid-template-columns:1fr}}
+
+.aim{margin:16px 0 0;border:1.5px solid #ffffff4d;border-radius:12px;max-width:760px}
+.aim summary{cursor:pointer;list-style:none;display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;min-height:46px;padding:6px 14px}.aim summary::-webkit-details-marker{display:none}
+.aim summary span,.aim summary small{color:#f6d3e4;font-size:16px}.aim summary b{font-size:19px;font-weight:650}.aim summary i{margin-inline-start:auto;font-style:normal;text-decoration:underline;text-underline-offset:.18em}
+.aim>div{padding:2px 14px 14px;display:grid;gap:10px}.aim p{color:#f6d3e4;font-size:16px}.aim .opts{display:flex;flex-wrap:wrap;gap:8px}
+.aim .opts button{background:none;color:#fff;border:1.5px solid #e58abb;border-radius:10px;padding:0 14px;min-height:42px}.aim .opts button:hover{background:var(--deep)}.aim .opts button[aria-pressed=true]{background:#fff;color:var(--plum);border-color:#fff;font-weight:650}
+.aim ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:4px 20px}.aim .wipe{justify-self:start;border:0;background:none;color:#fff;padding:0;text-decoration:underline;text-underline-offset:.18em}
+.jobs{display:flex;flex-wrap:wrap;gap:4px 22px;align-items:baseline;margin-bottom:12px}.jobs b{font-weight:650}.jobs small{color:var(--soft);font-size:15px}
+.deep .job{grid-column:1/-1;max-width:none}
+.sheet{margin-top:12px;background:#fff;color:var(--ink);border-radius:12px;padding:16px 18px;border:1px solid var(--line)}.sheet h3{margin:0 0 8px;font-size:20px;font-weight:650}
+.sheet dl{margin:0;display:grid;gap:2px}.sheet dt{font-size:15px;color:var(--soft);margin-top:8px}.sheet dd{margin:0 -8px;padding:2px 8px;border-radius:6px;line-height:1.4}.sheet dd:hover{background:var(--wash)}.sheet dd:focus{outline:2px solid var(--gold);background:#fff}
+.sheet button{margin-top:14px;background:var(--ink);color:#fff;border:0;border-radius:10px;padding:0 16px;font-weight:600}
+#memo{border:0;padding:0;width:min(820px,100vw - 24px);max-height:calc(100dvh - 24px);border-radius:14px;color:var(--ink);background:#fff}#memo::backdrop{background:#26121ea8}
+#memo .bar{position:sticky;top:0;background:#fff;border-bottom:1px solid var(--line);display:flex;gap:8px;justify-content:end;padding:10px 16px}#memo .bar button{border:1.5px solid var(--ink);background:#fff;border-radius:10px;padding:0 14px;font-weight:600}#memo .bar button:first-child{background:var(--ink);color:#fff}
+#memo article{padding:clamp(18px,4vw,40px);font-size:16px;line-height:1.42;display:grid;gap:14px}#memo h1{font-size:30px;line-height:1.1;font-weight:700;font-stretch:88%}#memo h2{font-size:17px;font-weight:650;margin-bottom:2px}
+#memo .stamp{justify-self:start;border:1.5px solid var(--soft);color:var(--soft);border-radius:6px;padding:0 10px;font-weight:600}#memo .stamp.yes{border-color:var(--plum);color:var(--plum)}
+#memo table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}#memo th,#memo td{text-align:end;padding:5px 0 5px 12px;border-top:1px solid var(--line);font-weight:450}#memo th:first-child{text-align:start;padding-left:0}#memo thead th{color:var(--soft);font-size:15px;border:0}#memo tfoot>tr>*{font-weight:650;border-top:1.5px solid var(--ink)}#memo .ref{color:var(--soft);font-size:14px}
+@media print{#memo::backdrop{display:none}body:has(#memo[open]){background:#fff}body:has(#memo[open])>*:not(#memo){display:none!important}#memo[open]{position:static;width:100%;max-width:none;border-radius:0;max-height:none;margin:0;overflow:visible}#memo .bar{display:none}#memo article{padding:0;font-size:11.5px;gap:8px;line-height:1.35}#memo h1{font-size:21px}#memo h2{font-size:13px}#memo thead th,#memo .ref{font-size:10.5px}#memo th,#memo td{padding-block:2px}@page{size:A4;margin:13mm}}

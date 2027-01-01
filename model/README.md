@@ -30,6 +30,7 @@ Known gaps: follower counts are missing from 24 November to 1 December 2024 and 
 | `planfeat.py`, `plan_model.py` | Influencer Intel on a planning date, before captions exist |
 | `policy.py`, `final_plan_test.py` | Chooses planner rules on October to December plans, tests on January and February |
 | `calibrate.py` | Measures how far whole plans miss, and corrects for it |
+| `strategies.py` | Measures the other ways of choosing (steady, close topic fit, cheapest views) on the same past plans. The default and its results are untouched |
 | `build.py` | Writes `engine/data.json`, `outcomes.json` and `evidence.json` |
 
 ## Dates
