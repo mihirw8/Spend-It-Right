@@ -193,3 +193,9 @@ def test_range_is_past_evidence_and_sources_are_labelled():
     for t in [say.plain(a["view"]["under"]), *(text(tell(a, q)) for q in ("why is the range so big", "what does expected views mean", "are you sure about 1.8M"))]: assert "past plans" in t and "should land" not in t and "eight times in ten" not in t, t
     assert "TikTok" in text(tell(a, "can you do this on instagram")) and "TikTok" in text(tell(a, "what about youtube shorts"))
     b = C.post("/api/turn", json={"text": "Launching a sunscreen on Instagram for college students, ₹10 lakh"}).json(); assert "only have TikTok data" in say.plain(b["view"]["reading"]) and "TikTok" not in say.plain(a["view"]["reading"])
+def test_price_limit_beats_a_request_to_add_someone():
+    b = tell(start(), "max ₹50,000 per post")
+    for q in ("add creator 1341", "why not creator 1341"): r = tell(b, q); assert "asked for no more than ₹50,000" in text(r) and not r["state"]["include"] and all(x["amount"] <= 5e4 * x["posts"] for x in r["view"]["rows"]) and r["offers"][0]["label"] == "Lift the price cap"
+    r = C.post("/api/turn", json={"text": "x", "state": r["state"], "action": r["offers"][0]["action"]}).json(); assert r["state"]["max_price"] is None
+def test_auditor_is_not_credited_for_avoid_rules():
+    a = start(); r = C.post("/api/turn", json={"text": "x", "state": a["state"], "action": {"type": "evidence", "agent": "auditor"}}).json(); assert "avoid rules always apply" in say.plain(dict(r["card"]["rows"])["Changed"])
