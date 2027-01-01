@@ -1,0 +1,634 @@
+{
+ "period": "1 to 31 October 2026",
+ "all": {
+  "posts": 14777,
+  "creators": 2296,
+  "model": 0.8583725609808421,
+  "median": 0.8808223605155945,
+  "average": 1.350557804107666,
+  "gain_vs_median_ci": [
+   0.0157,
+   0.0299
+  ],
+  "gain_vs_average_ci": [
+   0.457,
+   0.5288
+  ],
+  "coverage": 0.8285849631183596,
+  "above_range": 0.0839818637071124,
+  "closer_than_average": 0.6529065439534412,
+  "closer_than_median": 0.5169520200311295
+ },
+ "by_followers_when_collected": {
+  "<10k": {
+   "posts": 5115,
+   "creators": 886,
+   "model": 0.693445453842425,
+   "median": 0.7052419185638428,
+   "average": 1.0738657712936401,
+   "gain_vs_median_ci": [
+    0.0005,
+    0.0233
+   ],
+   "gain_vs_average_ci": [
+    0.33,
+    0.4362
+   ],
+   "coverage": 0.826197458455523,
+   "above_range": 0.07644183773216032,
+   "closer_than_average": 0.6258064516129033,
+   "closer_than_median": 0.5073313782991202
+  },
+  "10-100k": {
+   "posts": 5338,
+   "creators": 789,
+   "model": 0.9380699204475222,
+   "median": 0.9610359072685242,
+   "average": 1.4741826057434082,
+   "gain_vs_median_ci": [
+    0.0103,
+    0.0354
+   ],
+   "gain_vs_average_ci": [
+    0.473,
+    0.5973
+   ],
+   "coverage": 0.8179093293368302,
+   "above_range": 0.09104533533158486,
+   "closer_than_average": 0.6620457100037467,
+   "closer_than_median": 0.5142375421506182
+  },
+  "100k-1M": {
+   "posts": 3650,
+   "creators": 527,
+   "model": 0.9577581110360873,
+   "median": 0.988153338432312,
+   "average": 1.5450589656829834,
+   "gain_vs_median_ci": [
+    0.0179,
+    0.0438
+   ],
+   "gain_vs_average_ci": [
+    0.503,
+    0.6609
+   ],
+   "coverage": 0.8449315068493151,
+   "above_range": 0.08273972602739726,
+   "closer_than_average": 0.6736986301369863,
+   "closer_than_median": 0.5257534246575343
+  },
+  "1M+": {
+   "posts": 674,
+   "creators": 95,
+   "model": 0.940598659613215,
+   "median": 0.9967799186706543,
+   "average": 1.4179801940917969,
+   "gain_vs_median_ci": [
+    0.0274,
+    0.0868
+   ],
+   "gain_vs_average_ci": [
+    0.3569,
+    0.6127
+   ],
+   "coverage": 0.8427299703264095,
+   "above_range": 0.09198813056379822,
+   "closer_than_average": 0.6735905044510386,
+   "closer_than_median": 0.5637982195845698
+  }
+ },
+ "by_topic": {
+  "makeup": {
+   "posts": 152,
+   "creators": 74,
+   "model": 0.854783290659828,
+   "median": 0.9428679943084717,
+   "average": 1.4243888854980469,
+   "gain_vs_median_ci": [
+    0.0318,
+    0.145
+   ],
+   "gain_vs_average_ci": [
+    0.307,
+    0.821
+   ],
+   "coverage": 0.8092105263157895,
+   "above_range": 0.06578947368421052,
+   "closer_than_average": 0.7697368421052632,
+   "closer_than_median": 0.5789473684210527
+  },
+  "hair": {
+   "posts": 75,
+   "creators": 43,
+   "model": 0.6726293310735414,
+   "median": 0.6800257563591003,
+   "average": 1.9179964065551758,
+   "gain_vs_median_ci": [
+    -0.1034,
+    0.1043
+   ],
+   "gain_vs_average_ci": [
+    0.6324,
+    1.9472
+   ],
+   "coverage": 0.8933333333333333,
+   "above_range": 0.013333333333333334,
+   "closer_than_average": 0.7466666666666667,
+   "closer_than_median": 0.5333333333333333
+  },
+  "fashion": {
+   "posts": 98,
+   "creators": 64,
+   "model": 0.810805999060399,
+   "median": 0.8655603528022766,
+   "average": 1.4271854162216187,
+   "gain_vs_median_ci": [
+    -0.0021,
+    0.1169
+   ],
+   "gain_vs_average_ci": [
+    0.311,
+    0.9572
+   ],
+   "coverage": 0.8061224489795918,
+   "above_range": 0.11224489795918367,
+   "closer_than_average": 0.6632653061224489,
+   "closer_than_median": 0.5
+  },
+  "fitness": {
+   "posts": 118,
+   "creators": 77,
+   "model": 0.8540540276636444,
+   "median": 0.8779801726341248,
+   "average": 1.3557707071304321,
+   "gain_vs_median_ci": [
+    -0.0196,
+    0.0679
+   ],
+   "gain_vs_average_ci": [
+    0.2858,
+    0.7473
+   ],
+   "coverage": 0.8050847457627118,
+   "above_range": 0.06779661016949153,
+   "closer_than_average": 0.711864406779661,
+   "closer_than_median": 0.4830508474576271
+  },
+  "health": {
+   "posts": 122,
+   "creators": 63,
+   "model": 0.7902515787845364,
+   "median": 0.8012400269508362,
+   "average": 1.3220463991165161,
+   "gain_vs_median_ci": [
+    -0.0634,
+    0.0789
+   ],
+   "gain_vs_average_ci": [
+    0.253,
+    0.8462
+   ],
+   "coverage": 0.8114754098360656,
+   "above_range": 0.09016393442622951,
+   "closer_than_average": 0.7377049180327869,
+   "closer_than_median": 0.5245901639344263
+  },
+  "food": {
+   "posts": 248,
+   "creators": 108,
+   "model": 0.8914030457032058,
+   "median": 0.9317420125007629,
+   "average": 1.2953870296478271,
+   "gain_vs_median_ci": [
+    0.0063,
+    0.0753
+   ],
+   "gain_vs_average_ci": [
+    0.2337,
+    0.5957
+   ],
+   "coverage": 0.8225806451612904,
+   "above_range": 0.07661290322580645,
+   "closer_than_average": 0.6491935483870968,
+   "closer_than_median": 0.5443548387096774
+  },
+  "coffee": {
+   "posts": 49,
+   "creators": 41,
+   "model": 0.967904758992806,
+   "median": 1.0023627281188965,
+   "average": 2.2240445613861084,
+   "gain_vs_median_ci": [
+    -0.0417,
+    0.1105
+   ],
+   "gain_vs_average_ci": [
+    0.7535,
+    1.8167
+   ],
+   "coverage": 0.7755102040816326,
+   "above_range": 0.04081632653061224,
+   "closer_than_average": 0.7959183673469388,
+   "closer_than_median": 0.5102040816326531
+  },
+  "student": {
+   "posts": 190,
+   "creators": 84,
+   "model": 0.9394043167340879,
+   "median": 0.9925014972686768,
+   "average": 1.4349546432495117,
+   "gain_vs_median_ci": [
+    0.0048,
+    0.1038
+   ],
+   "gain_vs_average_ci": [
+    0.2834,
+    0.7394
+   ],
+   "coverage": 0.8315789473684211,
+   "above_range": 0.1,
+   "closer_than_average": 0.631578947368421,
+   "closer_than_median": 0.5789473684210527
+  },
+  "lifestyle": {
+   "posts": 69,
+   "creators": 53,
+   "model": 0.8012436551950725,
+   "median": 0.8987178802490234,
+   "average": 1.654458999633789,
+   "gain_vs_median_ci": [
+    0.0358,
+    0.1657
+   ],
+   "gain_vs_average_ci": [
+    0.6334,
+    1.1572
+   ],
+   "coverage": 0.7536231884057971,
+   "above_range": 0.08695652173913043,
+   "closer_than_average": 0.782608695652174,
+   "closer_than_median": 0.6086956521739131
+  },
+  "travel": {
+   "posts": 193,
+   "creators": 102,
+   "model": 0.8544881679702074,
+   "median": 0.9122931361198425,
+   "average": 1.5432696342468262,
+   "gain_vs_median_ci": [
+    -0.012,
+    0.1363
+   ],
+   "gain_vs_average_ci": [
+    0.4122,
+    0.9499
+   ],
+   "coverage": 0.7409326424870466,
+   "above_range": 0.07253886010362694,
+   "closer_than_average": 0.7357512953367875,
+   "closer_than_median": 0.5751295336787565
+  },
+  "gaming": {
+   "posts": 484,
+   "creators": 108,
+   "model": 1.0087315101223668,
+   "median": 1.0140005350112915,
+   "average": 1.2944250106811523,
+   "gain_vs_median_ci": [
+    -0.0411,
+    0.0508
+   ],
+   "gain_vs_average_ci": [
+    0.113,
+    0.4723
+   ],
+   "coverage": 0.8264462809917356,
+   "above_range": 0.11363636363636363,
+   "closer_than_average": 0.5785123966942148,
+   "closer_than_median": 0.49586776859504134
+  },
+  "tech": {
+   "posts": 245,
+   "creators": 125,
+   "model": 0.9295878128338299,
+   "median": 0.9399713277816772,
+   "average": 1.4262300729751587,
+   "gain_vs_median_ci": [
+    -0.0549,
+    0.0704
+   ],
+   "gain_vs_average_ci": [
+    0.2701,
+    0.724
+   ],
+   "coverage": 0.8285714285714286,
+   "above_range": 0.07755102040816327,
+   "closer_than_average": 0.6408163265306123,
+   "closer_than_median": 0.5265306122448979
+  },
+  "music": {
+   "posts": 604,
+   "creators": 246,
+   "model": 0.7512235968256127,
+   "median": 0.7820142507553101,
+   "average": 1.2287757396697998,
+   "gain_vs_median_ci": [
+    -0.0004,
+    0.0633
+   ],
+   "gain_vs_average_ci": [
+    0.364,
+    0.6097
+   ],
+   "coverage": 0.8278145695364238,
+   "above_range": 0.08112582781456953,
+   "closer_than_average": 0.6456953642384106,
+   "closer_than_median": 0.5165562913907285
+  },
+  "dance": {
+   "posts": 82,
+   "creators": 56,
+   "model": 0.9869112392739097,
+   "median": 1.0055162906646729,
+   "average": 1.665508508682251,
+   "gain_vs_median_ci": [
+    -0.0482,
+    0.0811
+   ],
+   "gain_vs_average_ci": [
+    0.2705,
+    1.1412
+   ],
+   "coverage": 0.7804878048780488,
+   "above_range": 0.0975609756097561,
+   "closer_than_average": 0.6463414634146342,
+   "closer_than_median": 0.5609756097560976
+  },
+  "comedy": {
+   "posts": 411,
+   "creators": 165,
+   "model": 0.9040083165977393,
+   "median": 0.9208117127418518,
+   "average": 1.3780909776687622,
+   "gain_vs_median_ci": [
+    -0.015,
+    0.0481
+   ],
+   "gain_vs_average_ci": [
+    0.2905,
+    0.6751
+   ],
+   "coverage": 0.8369829683698297,
+   "above_range": 0.09002433090024331,
+   "closer_than_average": 0.6204379562043796,
+   "closer_than_median": 0.5231143552311436
+  },
+  "parenting": {
+   "posts": 527,
+   "creators": 343,
+   "model": 0.8452032230207848,
+   "median": 0.8636850714683533,
+   "average": 1.2869796752929688,
+   "gain_vs_median_ci": [
+    -0.0088,
+    0.0455
+   ],
+   "gain_vs_average_ci": [
+    0.3155,
+    0.569
+   ],
+   "coverage": 0.8292220113851992,
+   "above_range": 0.09487666034155598,
+   "closer_than_average": 0.635673624288425,
+   "closer_than_median": 0.5142314990512334
+  },
+  "relationships": {
+   "posts": 140,
+   "creators": 69,
+   "model": 0.7111646557120884,
+   "median": 0.7150337100028992,
+   "average": 1.1574320793151855,
+   "gain_vs_median_ci": [
+    -0.041,
+    0.0561
+   ],
+   "gain_vs_average_ci": [
+    0.2007,
+    0.7008
+   ],
+   "coverage": 0.8357142857142857,
+   "above_range": 0.08571428571428572,
+   "closer_than_average": 0.6357142857142857,
+   "closer_than_median": 0.4642857142857143
+  },
+  "pets": {
+   "posts": 192,
+   "creators": 89,
+   "model": 0.6938639379134836,
+   "median": 0.6668040156364441,
+   "average": 1.3210607767105103,
+   "gain_vs_median_ci": [
+    -0.0819,
+    0.0202
+   ],
+   "gain_vs_average_ci": [
+    0.2907,
+    0.9838
+   ],
+   "coverage": 0.8541666666666666,
+   "above_range": 0.052083333333333336,
+   "closer_than_average": 0.640625,
+   "closer_than_median": 0.4895833333333333
+  },
+  "home": {
+   "posts": 344,
+   "creators": 211,
+   "model": 0.8320884467293677,
+   "median": 0.8396869897842407,
+   "average": 1.423058032989502,
+   "gain_vs_median_ci": [
+    -0.0269,
+    0.0393
+   ],
+   "gain_vs_average_ci": [
+    0.4315,
+    0.7483
+   ],
+   "coverage": 0.8197674418604651,
+   "above_range": 0.08139534883720931,
+   "closer_than_average": 0.6918604651162791,
+   "closer_than_median": 0.5058139534883721
+  },
+  "shopping": {
+   "posts": 139,
+   "creators": 94,
+   "model": 0.9043599528185863,
+   "median": 0.9262504577636719,
+   "average": 1.2883986234664917,
+   "gain_vs_median_ci": [
+    -0.0177,
+    0.06
+   ],
+   "gain_vs_average_ci": [
+    0.1793,
+    0.5852
+   ],
+   "coverage": 0.7985611510791367,
+   "above_range": 0.07194244604316546,
+   "closer_than_average": 0.6402877697841727,
+   "closer_than_median": 0.539568345323741
+  },
+  "books": {
+   "posts": 248,
+   "creators": 88,
+   "model": 0.7811033731949761,
+   "median": 0.815815806388855,
+   "average": 1.4511346817016602,
+   "gain_vs_median_ci": [
+    0.0015,
+    0.0697
+   ],
+   "gain_vs_average_ci": [
+    0.424,
+    0.935
+   ],
+   "coverage": 0.8830645161290323,
+   "above_range": 0.06854838709677419,
+   "closer_than_average": 0.6895161290322581,
+   "closer_than_median": 0.5241935483870968
+  },
+  "sports": {
+   "posts": 163,
+   "creators": 72,
+   "model": 0.8490054870109388,
+   "median": 0.9010659456253052,
+   "average": 1.2419387102127075,
+   "gain_vs_median_ci": [
+    0.0137,
+    0.0942
+   ],
+   "gain_vs_average_ci": [
+    0.2263,
+    0.6057
+   ],
+   "coverage": 0.8282208588957055,
+   "above_range": 0.07975460122699386,
+   "closer_than_average": 0.6687116564417178,
+   "closer_than_median": 0.558282208588957
+  },
+  "cars": {
+   "posts": 124,
+   "creators": 83,
+   "model": 0.7070947539465031,
+   "median": 0.7060796618461609,
+   "average": 1.3265068531036377,
+   "gain_vs_median_ci": [
+    -0.0603,
+    0.0574
+   ],
+   "gain_vs_average_ci": [
+    0.3775,
+    0.8955
+   ],
+   "coverage": 0.8790322580645161,
+   "above_range": 0.06451612903225806,
+   "closer_than_average": 0.6370967741935484,
+   "closer_than_median": 0.49193548387096775
+  },
+  "money": {
+   "posts": 230,
+   "creators": 122,
+   "model": 0.8888341979070763,
+   "median": 0.9036317467689514,
+   "average": 1.3466237783432007,
+   "gain_vs_median_ci": [
+    -0.0266,
+    0.0562
+   ],
+   "gain_vs_average_ci": [
+    0.2797,
+    0.6363
+   ],
+   "coverage": 0.7608695652173914,
+   "above_range": 0.09130434782608696,
+   "closer_than_average": 0.6347826086956522,
+   "closer_than_median": 0.4608695652173913
+  },
+  "mindset": {
+   "posts": 121,
+   "creators": 61,
+   "model": 0.5929630280739212,
+   "median": 0.6126754879951477,
+   "average": 1.1400469541549683,
+   "gain_vs_median_ci": [
+    -0.019,
+    0.0625
+   ],
+   "gain_vs_average_ci": [
+    0.3735,
+    0.7267
+   ],
+   "coverage": 0.859504132231405,
+   "above_range": 0.06611570247933884,
+   "closer_than_average": 0.743801652892562,
+   "closer_than_median": 0.48760330578512395
+  },
+  "art": {
+   "posts": 162,
+   "creators": 94,
+   "model": 0.658326029074316,
+   "median": 0.6914844512939453,
+   "average": 1.4684253931045532,
+   "gain_vs_median_ci": [
+    -0.0144,
+    0.086
+   ],
+   "gain_vs_average_ci": [
+    0.57,
+    1.1123
+   ],
+   "coverage": 0.8703703703703703,
+   "above_range": 0.07407407407407407,
+   "closer_than_average": 0.7345679012345679,
+   "closer_than_median": 0.5432098765432098
+  },
+  "screen": {
+   "posts": 183,
+   "creators": 94,
+   "model": 0.8492501215640192,
+   "median": 0.8567768335342407,
+   "average": 1.25688636302948,
+   "gain_vs_median_ci": [
+    -0.0429,
+    0.0602
+   ],
+   "gain_vs_average_ci": [
+    0.2555,
+    0.5876
+   ],
+   "coverage": 0.8306010928961749,
+   "above_range": 0.08196721311475409,
+   "closer_than_average": 0.6830601092896175,
+   "closer_than_median": 0.45901639344262296
+  }
+ },
+ "english": {
+  "posts": 5332,
+  "creators": 1001,
+  "model": 0.8503348548466693,
+  "median": 0.8698912858963013,
+  "average": 1.3465436697006226,
+  "gain_vs_median_ci": [
+   0.0075,
+   0.0303
+  ],
+  "gain_vs_average_ci": [
+   0.4418,
+   0.5506
+  ],
+  "coverage": 0.8338334583645911,
+  "above_range": 0.08139534883720931,
+  "closer_than_average": 0.6541635408852213,
+  "closer_than_median": 0.5116279069767442
+ }
+}

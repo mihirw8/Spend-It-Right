@@ -47,6 +47,19 @@ Ten percent of creators are kept out of training and tuning. Plan models are ret
 
 Influencer Intel sets a creator's value: expected views per rupee. Trend Scout decides what each creator is asked to make: the two fastest-rising hashtags on the brief, plus one rising hashtag the creator already uses. It never moves money, because posts with rising hashtags did not get more views in either period. An earlier version tilted values by broad topic forecasts; that was removed because those forecasts lost to assuming no change. If the Auditor finds unusual numbers, the value is halved and the creator gets one paid pilot post, with the money for a second post held until day 7. Breaking an "avoid" rule excludes a creator whatever the forecast.
 
+## Does it still work on recent posts?
+
+`test_recent.py` runs the unchanged model, trained only on 2024 posts, on 14,777 posts from October 2026 by 2,296 creators it has never seen. Nothing was tuned on them. Results are in `results/recent.json`.
+
+| Average error (log scale, lower is better) | October 2026 | January to March 2025 |
+| --- | --- | --- |
+| Influencer Intel | 0.858 | 0.613 |
+| Middle of the creator's last 10 posts | 0.881 | 0.668 |
+| Average of the creator's last 10 posts | 1.351 | 0.912 |
+| Real result inside the 80% range | 82.9% | 81.0% |
+
+The two columns are not like for like. The recent file, [TikTok-Video-2.0m+](https://huggingface.co/datasets/ScrapeExchange/tiktok-video-2m-plus) (CC BY-SA 4.0), holds each post's total views when collected, at least 52 days after posting, instead of day-7 views, and its creators are sampled differently. It has no daily view history or follower count on the day of posting, so those inputs are blank. It tests single-post forecasts only, not spending plans. Run `./download_recent.sh` (1.7 GB), then `python test_recent.py` after `features.py` and `test_intel.py`. It is not part of `reproduce.sh`.
+
 ## Known limits
 
 - The model misses most viral hits, and its ranges are wide.
