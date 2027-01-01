@@ -24,3 +24,25 @@ def test_trend_scout_decides_hashtags_not_money():
     rising={g['tag'] for g in d['tags'] if g['rising']}
     for r in o['picks']: a=r['ask_for']; assert a['campaign'] and {g['tag'] for g in a['campaign']+([a['own']] if a['own'] else [])}<=rising
     assert all(not r['ask_for']['campaign'] for r in n['picks'])
+RISKS=[x['id'] for x in d['meta']['risks']]; BASE={'budget':1e6,'topics':{'skincare':1,'student':.7}}
+def breaks(cid,avoid): return any(C[cid]['risks'].get(x,0)>=.1 for x in avoid)
+def test_price_limit_beats_a_forced_creator():
+    dear=next(c['id'] for c in d['creators'] if c['price']==120000); b={**BASE,'max_price':40000,'include':[dear]}
+    assert all(k['price_per_post']<=40000 for k in make_plan(d,b)['picks']); w=why_not(d,{**BASE,'max_price':40000},dear); assert w['forced_plan'] is None and w['difference'] is None and w['reason']=='over_price'
+def test_why_not_only_shows_a_plan_with_the_creator_in_it():
+    seen=set(); r=random.Random(5)
+    for b in ({**BASE,'budget':5e4},BASE,{**BASE,'budget':3e5,'avoid':RISKS},{**BASE,'max_price':12000},{**BASE,'budget':1e6,'max_mega':0},{**BASE,'max_share':.9,'budget':1.1e5,'include':[max((c for c in d['creators'] if c['price']==40000 and c['audit']['status']=='clear'),key=lambda c:c['pred']['avg'])['id']]}):
+        cur=make_plan(d,b); got={k['id'] for k in cur['picks']}
+        out=[c for c in d['creators'] if c['id'] not in got]; some=r.sample(out,30)+[c for c in out if c['price']==40000][:5]+[c for c in out if breaks(c['id'],b.get('avoid',[]))][:5]
+        for c in some:
+            w=why_not(d,b,c['id'],cur); f=w['forced_plan']
+            if f: assert c['id'] in {k['id'] for k in f['picks']} and w['difference']
+            else: assert w['difference'] is None; seen.add(w['reason'].split(':')[0])
+    assert {'over_price','share_limit','avoid','mega_limit','budget'}<=seen<={'over_price','share_limit','avoid','mega_limit','budget'},seen
+def test_avoid_rules_hold_without_the_auditor():
+    for a in RISKS:
+        b={'budget':2e6,'avoid':[a]}
+        for p in (make_plan(d,{**b,'agents':{'auditor':False}}),make_plan(d,{**b,'agents':{'auditor':False,'intel':False,'trend':False}}),most_followed_plan(d,b)): assert p['picks'] and not any(breaks(k['id'],[a]) for k in p['picks'])
+def test_most_followed_keeps_every_limit():
+    for n in (1,2,3):
+        m=most_followed_plan(d,{'budget':3e6,'topics':{'books':1},'max_posts':n,'max_price':120000}); assert max(k['posts'] for k in m['picks'])==n and all(k['price_per_post']<=120000 and k['amount']<=.35*3e6 for k in m['picks'])

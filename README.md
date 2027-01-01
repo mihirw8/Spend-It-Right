@@ -59,7 +59,7 @@ flowchart TB
 |---|---|
 | Influencer Intel | How many views each creator's next posts should get. This drives who is paid |
 | Trend Scout | Which rising hashtags each creator is asked to make posts for |
-| Campaign Auditor | Who gets only one trial post until their numbers check out, and who breaks an "avoid" rule |
+| Campaign Auditor | Who gets only one trial post until their numbers check out, and which posts are risky for the manager's "avoid" rules. Those rules always apply |
 
 When a strong forecast meets suspicious numbers, the plan pays for one trial post and holds the money for a second until day 7.
 

@@ -43,9 +43,9 @@ def evaluate(data,brief):
         g=_trend(c,brief['topics'],tr); tm=max(.8,min(1.25,g))**W['trend'] if ag['trend'] else 1.0
         au=c['audit'] if ag['auditor'] else {'status':'clear','score':0,'flags':[]}
         am=1-W['audit']*au['score'] if au['status']!='clear' else 1.0
-        bad=[r for r in brief['avoid'] if c['risks'].get(r,0)>=data['meta'].get('risk_share',0.1)] if ag['auditor'] else []
+        bad=[r for r in brief['avoid'] if c['risks'].get(r,0)>=data['meta'].get('risk_share',0.1)]   # the manager's rule, so it holds even with the Auditor switched off
         status='excluded' if bad or c['id'] in brief['exclude'] else 'off_brief' if f<brief['min_fit'] and c['id'] not in brief['include'] else 'pilot' if au['status']=='check' else 'ok'
-        if brief['max_price'] and c['price']>brief['max_price'] and status!='excluded' and c['id'] not in brief['include']: status='over_price'
+        if brief['max_price'] and c['price']>brief['max_price'] and status!='excluded': status='over_price'   # a price limit also holds for creators the manager asked for
         v=base*tm*am
         out.append({'c':c,'topic':post_topic(c,brief['topics']),'fit':f,'growth':g,'trend_mult':tm,'audit_mult':am,'value':v,'ratio':v/c['price'],'status':status,'risk_hits':bad,'audit':au})
     return out
@@ -92,10 +92,10 @@ def _effect(data,b,full,a):
 def most_followed_plan(data,brief):
     """The usual way to choose: most followers first, one post each, then round again. Same pool, prices and limits."""
     b=_brief(brief); pool=sorted([e for e in evaluate(data,{**b,'agents':dict.fromkeys(b['agents'],False)}) if e['status']=='ok'],key=lambda e:(-e['c']['followers'],e['c']['id'])); left=b['budget']; n={}; mega=0
-    for _ in range(3):
+    for _ in range(b['max_posts']):
         for e in pool:
             c=e['c']; k=n.get(c['id'],0); p=c['price']; big=p>=MEGA_PRICE
-            if k>=3 or p>left or (k+1)*p>b['max_share']*b['budget'] or (big and not k and mega>=b['max_mega']): continue
+            if p>left or (k+1)*p>b['max_share']*b['budget'] or (big and not k and mega>=b['max_mega']): continue
             mega+=big and not k; n[c['id']]=k+1; left-=p
     rows=[{'id':e['c']['id'],'decision':'back','posts':n[e['c']['id']],'price_per_post':e['c']['price'],'amount':n[e['c']['id']]*e['c']['price'],'held':0,'followers':e['c']['followers'],'expected_views':round(e['c']['pred']['avg']*n[e['c']['id']]),'per_post':e['c']['pred']} for e in pool if e['c']['id'] in n]
     return {'picks':rows,'totals':{'budget':b['budget'],'spent':b['budget']-left,'held':0,'unspent':left,'creators':len(rows),'posts':sum(n.values()),'expected_views':sum(r['expected_views'] for r in rows)},'simulated_prices':True}
@@ -105,14 +105,17 @@ def compare(old,new):
     mv=sum(abs(B.get(i,{'amount':0})['amount']-A.get(i,{'amount':0})['amount']) for i in {*A,*B})
     return {'added':[i for i in B if i not in A],'removed':[i for i in A if i not in B],'changed':ch,'money_moved':mv,'expected_views_change':new['totals']['expected_views']-old['totals']['expected_views'],'spent_change':new['totals']['spent']-old['totals']['spent']}
 def why_not(data,brief,cid,current=None):
-    """Force a creator in, re-plan, and report the trade."""
-    b=_brief(brief); cur=current or make_plan(data,b); e=next((x for x in evaluate(data,b) if x['c']['id']==cid),None)
+    """Force a creator in, re-plan, and report the trade. If a limit still keeps them out, forced_plan and difference are None and reason names the limit."""
+    b=_brief(brief); cur=current or make_plan(data,b); ev=evaluate(data,b); e=next((x for x in ev if x['c']['id']==cid),None)
     if e is None: return {'id':cid,'status':'unknown_creator'}
     if any(r['id']==cid for r in cur['picks']): return {'id':cid,'status':'already_in_plan'}
-    _allocate(ev:=evaluate(data,b),b); lost=next((x.get('lost') for x in ev if x['c']['id']==cid),None)
-    f=make_plan(data,{**b,'include':[*b['include'],cid],'exclude':[x for x in b['exclude'] if x!=cid]}); cut=min((r['views_per_rupee'] for r in cur['picks']),default=None)
-    return {'id':cid,'status':'excluded' if e['risk_hits'] else e['status'],'reason':('avoid:'+','.join(e['risk_hits'])) if e['risk_hits'] else lost or e['status'],'fit':round(e['fit'],2),'per_post':e['c']['pred'],'usual':e['c']['usual'],'price_per_post':e['c']['price'],
-      'views_per_rupee':round(e['c']['pred']['avg']/e['c']['price'],2),'lowest_in_plan':cut,'audit':e['audit'],'forced_plan':None if e['risk_hits'] else f,'difference':None if e['risk_hits'] else compare(cur,f)}
+    _allocate(ev,b); c=e['c']; reason=('avoid:'+','.join(e['risk_hits'])) if e['risk_hits'] else e.get('lost') or e['status']
+    fb={**b,'include':[*b['include'],cid],'exclude':[x for x in b['exclude'] if x!=cid]}; f=make_plan(data,fb)
+    if not any(r['id']==cid for r in f['picks']):
+        f=None; fe=evaluate(data,fb); _allocate(fe,fb); x=next(x for x in fe if x['c']['id']==cid)
+        if not x['risk_hits']: reason=x.get('lost') or x['status']
+    return {'id':cid,'status':'excluded' if e['risk_hits'] else e['status'],'reason':reason,'fit':round(e['fit'],2),'per_post':c['pred'],'usual':c['usual'],'price_per_post':c['price'],'views_per_rupee':round(c['pred']['avg']/c['price'],2),
+      'lowest_in_plan':min((r['views_per_rupee'] for r in cur['picks']),default=None),'audit':e['audit'],'forced_plan':f,'difference':compare(cur,f) if f else None}
 def _reasons(e,data):
     c=e['c'];p=c['pred'];R=[]
     def add(code,agent,**v): R.append({'code':code,'agent':agent,'values':v})
