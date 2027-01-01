@@ -1,7 +1,7 @@
 """Pages for the local-only mode. attach() is called only by `python app.py`, so the hosted app has none of this."""
 import os, pathlib, re
 from fastapi import FastAPI, Request
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from starlette.routing import Mount, Route
 from core import understand as U
 from core.brain import MIN_BUDGET, MAX_BUDGET
@@ -76,4 +76,4 @@ def attach(app):
     if os.environ.get("VERCEL"): return False
     html = (HERE.parent / "public" / "index.html").read_text(encoding="utf-8"); cut = '<p class="fine">'
     home = html.replace(cut, '<p class="fine"><a href="/recent/" style="color:#fff">Try it on your recent Instagram creators</a> (only on this computer)</p>\n    ' + cut, 1)
-    app.router.routes[:0] = [Route("/", lambda req: HTMLResponse(home)), Mount("/recent", web)]; return True
+    app.router.routes[:0] = [Route("/", lambda req: HTMLResponse(home)), Route("/recent", lambda req: RedirectResponse("/recent/")), Mount("/recent", web)]; return True

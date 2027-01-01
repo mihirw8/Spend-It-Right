@@ -111,7 +111,10 @@ def home(): return FileResponse(PUB / "index.html")
 app.mount("/", StaticFiles(directory=PUB), name="public")
 
 if __name__ == "__main__":  # python app.py
-    import uvicorn
+    import socket, sys, uvicorn
+    with socket.socket() as k:
+        k.settimeout(1)
+        if k.connect_ex(("127.0.0.1", 8000)) == 0: sys.exit("An older copy of the app is still running, so your browser would keep showing the old version.\nClose the other terminal window running it (or press Ctrl+C there), then run this again.")
     from recent.web import attach  # local-only mode for your own spreadsheet; the hosted app never runs this line
     attach(app)
     print("Open http://127.0.0.1:8000"); uvicorn.run(app, host="127.0.0.1", port=8000, timeout_keep_alive=120)

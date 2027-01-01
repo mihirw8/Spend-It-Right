@@ -27,7 +27,7 @@ def test_names_handles_links_and_captions_stay_hidden_until_asked(c):
     ready(c); q = "home decor brand, 10 lakh"; t = str(ask(c, q)) + str(c.get("/recent/status").json()); assert not any(x in t.lower() for x in ("potter", "lamp_y", "instagram.com", "9000000000", "<b>"))
     assert ask(c, q, names=True)["plan"]["picks"][0]["who"]["handle"] == "potter_x"
 def test_no_match_is_said_plainly_and_follow_ups_work(c):
-    ready(c); p = ask(c, "sunscreen for college students, 10 lakh")["plan"]; assert not p["picks"] + p["rest"] and p["head"].startswith("Nobody here") and p["menu"]
+    assert c.get("/recent").status_code == 200; ready(c); p = ask(c, "sunscreen for college students, 10 lakh")["plan"]; assert not p["picks"] + p["rest"] and p["head"].startswith("Nobody here") and p["menu"]
     a = ask(c, "home decor brand, 10 lakh"); b = ask(c, "drop creator 1", a["state"]); assert [r["id"] for r in b["plan"]["picks"]] == [2] and ask(c, "cut the budget to 1 lakh", a["state"])["state"]["budget"] == 1e5 and "100K views" in ask(c, "why creator 1", a["state"])["say"] and "ask" in ask(c, "hmm", a["state"])
 def test_bad_files_and_other_sites_are_refused(c):
     assert "missing" in c.post("/recent/file", content=b"a,b\n1,2").json()["error"] and "can't read" in c.post("/recent/file", content=b"PK rubbish").json()["error"]
