@@ -1,0 +1,281 @@
+"""The colleague: keeps the brief, calls the engine, and explains what changed. No language model in this file and no figure typed by hand."""
+import json, pathlib, sys
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "engine"))
+from spendright.plan import load, make_plan, compare, why_not as engine_why_not, fit as engine_fit
+from core.fmt import inr, num, pct
+from core.say import F, render
+from core import understand as U
+
+DATA = load(str(ROOT / "engine" / "data.json")); META = DATA["meta"]
+BY = {c["id"]: c for c in DATA["creators"]}
+TOPIC = {t["id"]: t["label"] for t in META["topics"]}; RISK = {r["id"]: r["label"] for r in META["risks"]}
+TREND = {t["id"]: t for t in DATA["trends"]}
+def unfinished(k): return k in META.get("placeholders", [])
+def _opt(name):
+    p = ROOT / "engine" / name
+    return json.loads(p.read_text()) if p.exists() else None
+EVIDENCE = _opt("evidence.json"); _OUT = None
+def outcomes():
+    """Real later results. Read only after approval, never while planning."""
+    global _OUT
+    if _OUT is None: _OUT = _opt("outcomes.json") or {}
+    return _OUT
+
+MIN_BUDGET, MAX_BUDGET = 20_000, 50_000_000
+def low(s): return s[0].lower() + s[1:] if s and not s.isupper() else s
+def join(xs):
+    xs = list(xs); return xs[0] if len(xs) == 1 else ", ".join(xs[:-1]) + " and " + xs[-1] if xs else ""
+def main_topic(c, topics=None):
+    cand = {t: v for t, v in c["topics"].items() if not topics or t in topics} or c["topics"]
+    return max(cand, key=cand.get) if cand else None
+SHORT = {"makeup": "Beauty", "student": "Student life", "lifestyle": "Daily life", "fashion": "Fashion", "fitness": "Fitness", "health": "Health", "food": "Food", "coffee": "Coffee", "travel": "Travel", "tech": "Tech", "parenting": "Family", "home": "Home", "shopping": "Shopping", "money": "Money", "mindset": "Wellbeing", "art": "Art", "screen": "Film and TV"}
+def name(cid, topics=None):
+    c = BY[cid]; t = main_topic(c, topics); return f"{SHORT.get(t, TOPIC.get(t, 'General'))} creator {int(cid[1:])}"
+def count(n, one, many=None): return f"{n} {one if n == 1 else many or one + 's'}"
+
+def brief_of(s):
+    b = {"budget": s["budget"], "topics": s["topics"], "avoid": s["avoid"], "include": s["include"], "exclude": s["exclude"]}
+    if s.get("spread"): b["max_share"] = min(.35, max(.13, 120_000 / s["budget"]))  # wide, but still room for one post by a large creator
+    if s.get("max_price"): b["max_price"] = s["max_price"]
+    if s.get("no_mega"): b["max_mega"] = 0
+    return b
+def plan_of(s): return make_plan(DATA, brief_of(s))
+
+# ---------- what the manager sees ----------
+def _trend_src(): return "placeholder" if unfinished("trends") else "model"
+def growth_words(g, slot="g"):
+    return f"up {{{{{slot}}}}} on last month" if g >= 1.005 else f"down {{{{{slot}}}}} on last month" if g <= .995 else "level with last month"
+def row(r, s):
+    c = BY[r["id"]]; p = r["per_post"]; codes = {x["code"]: x["values"] for x in r["reasons"]}; t = main_topic(c, s["topics"])
+    f = dict(avg=F(num(p["avg"]), "model"), mid=F(num(p["mid"]), "model"), low=F(num(p["low"]), "model"), high=F(num(p["high"]), "model"), usual=F(num(r["usual"]), "data"),
+             price=F(inr(r["price_per_post"]), "price"), fit=F(pct(c["topics"].get(t, 0)), "data"), g=F(pct(abs(r["topic_growth"] - 1)), _trend_src()), n=F(c["history_posts"], "data"),
+             held=F(inr(r["held"]), "price"), fol=F(num(r["followers"]), "data"), day=F(r["checkpoint"]["day"], "calc"))
+    topic = low(TOPIC.get(t, "your topic")); growing = r["topic_growth"] >= 1.1 and not unfinished("trends")
+    if r["decision"] == "pilot": why = "Try one post first. The forecast is good, but something in their numbers needs checking, so I'm holding {{held}}."
+    elif r["id"] in s["include"]: why = "In because you asked. I expect about {{avg}} views a post on average."
+    elif r["fit"] >= .6: why = f"Mostly posts about {topic}, so the fit is close. " + ("The topic is growing too." if growing else "I expect about {{avg}} views a post on average.")
+    elif "above_usual" in codes: why = "I expect the next post to beat their usual {{usual}} views, landing nearer {{mid}}."
+    elif r["price_per_post"] <= 12000: why = "A low-cost bet at {{price}} a post. " + f"{{{{fit}}}} of recent posts are about {topic}."
+    else: why = f"I expect about {{{{avg}}}} views a post on average, and {{{{fit}}}} of recent posts are about {topic}."
+    doubt = None
+    if "below_usual" in codes: doubt = "Most posts will do less. A typical one should land near {{mid}}, below their usual {{usual}}, and the average counts on the odd hit."
+    elif "unsure" in codes: doubt = "I'm unsure about reach. One post could get {{low}} views or {{high}}." if c["history_posts"] >= 15 else "I'm unsure about reach, with only {{n}} recent posts to judge from."
+    flags = r["audit"]["flags"]
+    audit = " ".join(x["text"] for x in flags) if flags else "The numbers look normal for an account this size." if not unfinished("audit") else "Not checked yet. This agent is still being built."
+    agents = [
+        ("Likely views", "Influencer Intel", "A typical post should get {{mid}} views, and eight in ten should land between {{low}} and {{high}}. Their usual is {{usual}}. Now and then one takes off, which lifts the average to {{avg}}."),
+        ("Topic", "Trend Scout", f"Interest in their topics is {growth_words(r['topic_growth'])}." + (" This is a placeholder until the forecast is finished." if unfinished("trends") else "")),
+        ("Trust and fit", "Campaign Auditor", audit + f" {{{{fit}}}} of recent posts are about {topic}.")]
+    stop = ("If the first post gets fewer than {{low}} views by day {{day}}, " + ("stop there and " if r["posts"] > 1 or r["held"] else "") + "" + ("move the {{held}} I'm holding to the next creator in line." if r["held"] else "don't book the next one." if r["posts"] > 1 else "don't book them again."))
+    return dict(id=r["id"], name=name(r["id"], s["topics"]), decision=r["decision"], posts=r["posts"], amount=r["amount"], held=r["held"], amount_text=inr(r["amount"]), held_text=inr(r["held"]),
+        followers=num(r["followers"]), views=num(r["expected_views"]), share=(r["amount"] + r["held"]) / s["budget"], topic=t, asked=r["id"] in s["include"],
+        why=render(why, f), doubt=render(doubt, f) if doubt else None, agents=[dict(label=a, agent=b, text=render(x, f)) for a, b, x in agents], stop=render(stop, f), flagged=bool(flags))
+
+def biggest_left_out(s, plan):
+    got = {r["id"] for r in plan["picks"]}
+    c = [c for c in DATA["creators"] if c["id"] not in got and c["id"] not in s["exclude"] and engine_fit(c, s["topics"]) >= .15]
+    return max(c, key=lambda c: c["followers"], default=None)
+def left_out(s, plan):
+    out, seen = [], set()
+    def add(cid, text, f):
+        if cid not in seen: seen.add(cid); out.append(dict(id=cid, name=name(cid, s["topics"]), text=render(text, f)))
+    b = biggest_left_out(s, plan)
+    if b: add(b["id"], "The biggest name that fits, with {{fol}} followers. They cost {{price}} a post for about {{avg}} views.", dict(fol=F(num(b["followers"]), "data"), price=F(inr(b["price"]), "price"), avg=F(num(b["pred"]["avg"]), "model")))
+    for r in plan["rejected"]:
+        if r["reason"].startswith("avoid:"): add(r["id"], f"Good reach, but I found {low(join(RISK.get(x, x) for x in r['reason'][6:].split(',')))} in their posts.", {}); break
+    for r in plan["rejected"]:
+        if r["reason"] in ("budget", "share_limit") and len(out) < 3:
+            add(r["id"], "Next in line. " + ("One post would go over the limit for a single creator." if r["reason"] == "share_limit" else "First to come in if you add money or someone drops out."), {})
+    return out
+
+def risks(s, plan):
+    T = plan["totals"]; P = plan["picks"]; out = []
+    if not P: return out
+    top = max(P, key=lambda r: r["expected_views"]); sh = top["expected_views"] / max(1, T["expected_views"])
+    out.append(render(f"{name(top['id'], s['topics'])} carries {{{{sh}}}} of the views I expect. If they have a quiet week, the total drops with them.", dict(sh=F(pct(sh), "calc"))))
+    out.append(render("The model learned from ordinary posts, because none in the data are marked as ads. Sponsored posts may do worse.", {}))
+    tail = [r for r in P if r["views_per_rupee"] < .5 * T["expected_views"] / max(1, T["spent"]) and r["decision"] == "back"]
+    if len(tail) >= 2: out.append(render("The {{n}} weakest creators cost {{m}} together and bring {{v}} of the views. Drop them if you'd rather hold that money.", dict(n=F(len(tail), "calc"), m=F(inr(sum(r["amount"] for r in tail)), "price"), v=F(pct(sum(r["expected_views"] for r in tail) / T["expected_views"]), "calc"))))
+    return out
+
+def question(s, plan):
+    """Ask one thing, and only when the answer would move a lot of the money."""
+    if s.get("asked") or not plan["picks"]: return None
+    opts = []; tp = s["topics"]; T = plan["totals"]["expected_views"]
+    def effect(alt):
+        d = compare(plan, alt); dv = alt["totals"]["expected_views"] - T
+        return d, render("{{n}} would change, and I'd expect about {{v}} views " + ("fewer." if dv < 0 else "more."), dict(n=F(count(len(d["added"]) + len(d["removed"]), "creator"), "calc"), v=F(num(abs(dv)), "model")))
+    main = [t for t, w in tp.items() if w == max(tp.values())]; rest = [t for t in tp if t not in main]
+    if rest:
+        ns = {**s, "topics": {t: tp[t] for t in main}}; alt = plan_of(ns)
+        if alt["picks"]:
+            d, e = effect(alt); opts.append((d["money_moved"], dict(text=f"Must everyone mainly post about {(join(low(TOPIC[t]) for t in main))}, or are creators who post about {join(low(TOPIC[t]) for t in rest)} fine too?",
+                yes=dict(label=f"Only {(join(low(TOPIC[t]) for t in main))}", action={"type": "topics", "set": {t: tp[t] for t in main}}, effect=e), no=dict(label="They're fine too"))))
+    if not s.get("spread"):
+        alt = plan_of({**s, "spread": True}); d, e = effect(alt)
+        opts.append((d["money_moved"], dict(text="Would you rather spread the money wider, so no single creator matters as much?", yes=dict(label="Spread it wider", action={"type": "spread", "on": True}, effect=e), no=dict(label="Keep it as it is"))))
+    opts = [o for o in opts if o[0] >= .25 * s["budget"]]
+    return max(opts, key=lambda o: o[0])[1] if opts else None
+
+def reading(s):
+    who = s.get("audience"); what = s.get("product"); tp = join(low(TOPIC[t]) for t in sorted(s["topics"], key=lambda t: -s["topics"][t]))
+    x = ("You're launching " + what if what else "You're planning a campaign") + (" for " + who if who else "") + " with {{b}}."
+    x += f" I'm looking at creators who post about {tp}" if tp else " I'm looking at creators on every topic"
+    x += f", and staying away from {low(join(RISK[r].lower() for r in s['avoid']))}." if s["avoid"] else "."
+    return render(x, dict(b=F(inr(s["budget"]), "you")))
+
+def view(s, plan):
+    T = plan["totals"]; n = T["creators"]; pilots = sum(r["decision"] == "pilot" for r in plan["picks"])
+    f = dict(n=F(count(n, "creator"), "calc"), v=F(num(T["expected_views"]), "model"), lo=F(num(T["low"]), "model"), hi=F(num(T["high"]), "model"), held=F(inr(T["held"]), "price"), p=F(pilots, "calc"), sp=F(inr(T["spent"]), "price"), left=F(inr(T["unspent"]), "calc"))
+    return dict(reading=reading(s), budget=s["budget"], budget_text=inr(s["budget"]),
+        head=render("Back {{n}} and expect about {{v}} views.", f) if n else render("No creator fits this brief yet.", {}),
+        sub=render("The real total should land between {{lo}} and {{hi}} eight times in ten, counted seven days after each post." + (" {{held}} stays on hold until the trial posts report." if T["held"] else ""), f) if n else render("Try a wider topic, a bigger budget, or fewer things to avoid.", {}),
+        rows=[row(r, s) for r in plan["picks"]], held=T["held"], held_text=inr(T["held"]), unspent=T["unspent"], unspent_text=inr(T["unspent"]), spent_text=inr(T["spent"]), expected=T["expected_views"],
+        left_out=left_out(s, plan), risks=risks(s, plan), question=question(s, plan), few="fewer_than_min_creators" in plan["warnings"] and n > 0,
+        plan_date=plan["plan_date"], placeholders=META.get("placeholders", []), can_replay=bool(_opt("outcomes.json")))
+
+def changes(old, new, s):
+    if not old: return None
+    A = {r["id"]: r for r in old["picks"]}; B = {r["id"]: r for r in new["picks"]}; d = compare(old, new); nm = lambda i: name(i, s["topics"])
+    return dict(added=[dict(id=i, name=nm(i), text=inr(B[i]["amount"])) for i in d["added"]], removed=[dict(id=i, name=nm(i), text=inr(A[i]["amount"])) for i in d["removed"]],
+                changed=[dict(id=x["id"], name=nm(x["id"]), frm=inr(x["from"]), to=inr(x["to"])) for x in d["changed"] if x["from"] != x["to"]])
+
+# ---------- turns ----------
+def new_state(text, a):
+    tp = {k: v for k, v in (a.get("topics") or {}).items() if k in TOPIC}
+    av = [r for r in dict.fromkeys((a.get("avoid") or []) + U.caution(tp)) if r in RISK]
+    return dict(text=text[:600], product=a.get("product"), audience=a.get("audience"), topics=tp, avoid=av, budget=float(a["money"]), include=[], exclude=[], spread=False, no_mega=False, max_price=None, asked=False, last=None)
+
+def _delta(old, new, s):
+    """What moved, in one or two sentences, for any re-plan."""
+    d = compare(old, new); dv = d["expected_views_change"]; o, n = old["totals"], new["totals"]
+    f = dict(ov=F(num(o["expected_views"]), "model"), nv=F(num(n["expected_views"]), "model"), rm=F(count(len(d["removed"]), "creator"), "calc"), ad=F(count(len(d["added"]), "creator"), "calc"), mv=F(inr(d["money_moved"]), "calc"))
+    cut = [x for x in d["changed"] if x["to"] < x["from"]]; up = [x for x in d["changed"] if x["to"] > x["from"]]
+    f.update(ct=F(count(len(cut), "creator"), "calc"), up=F(count(len(up), "creator"), "calc"))
+    bits = [x for x in ("dropped {{rm}}" if d["removed"] else "", "trimmed {{ct}}" if cut else "", "gave more to {{up}}" if up else "", "brought in {{ad}}" if d["added"] else "") if x]
+    t = ("I " + join(bits) + ". ") if bits else "The picks stay the same. "
+    return t + ("Expected views go from {{ov}} to {{nv}}." if abs(dv) > .005 * max(1, o["expected_views"]) else "Expected views stay about the same, at {{nv}}."), f
+
+def _find(who, s, plan):
+    if who in BY: return who
+    if who == "biggest": b = biggest_left_out(s, plan); return b["id"] if b else None
+    if who == "next": return next((r["id"] for r in plan["rejected"] if r["reason"] in ("budget", "share_limit")), plan["rejected"][0]["id"] if plan["rejected"] else None)
+    return None
+
+def act(a, s, plan):
+    """One action on the state. Returns (new state, text with slots, facts, offers)."""
+    s = {**s, "include": list(s["include"]), "exclude": list(s["exclude"]), "avoid": list(s["avoid"]), "topics": dict(s["topics"])}; k = a["type"]; nm = lambda i: name(i, s["topics"])
+    def replan(lead, f=None, offers=()):
+        new = plan_of(s); t, g = _delta(plan, new, s); return s, (lead + " " + t).strip(), {**(f or {}), **g}, list(offers), new
+    same = lambda t, f=None, offers=(): (s, t, f or {}, list(offers), plan)
+    if k == "budget":
+        m = a.get("money")
+        if not m or m < MIN_BUDGET or m > MAX_BUDGET: return same("I can plan for anything from {{a}} to {{b}}. What budget should I use?", dict(a=F(inr(MIN_BUDGET), "calc"), b=F(inr(MAX_BUDGET), "calc")))
+        old = s["budget"]; s["budget"] = float(round(m)); new = plan_of(s); t, f = _delta(plan, new, s); f["b"] = F(inr(s["budget"]), "you"); ov, nv = plan["totals"]["expected_views"], new["totals"]["expected_views"]
+        lead = "The budget is now {{b}}. "; tailtxt = ""
+        if m < old and ov:
+            f.update(bc=F(pct(1 - m / old), "calc"), vc=F(pct(max(0, 1 - nv / ov)), "calc")); tailtxt = " So {{bc}} less money costs {{vc}} of the views" + (", because the weakest value went first." if 1 - nv / ov < 1 - m / old - .02 else ". The strongest creators are also the dearest, so they had to be trimmed too." if 1 - nv / ov >= 1 - m / old else ".")
+        return s, lead + t + tailtxt, f, [], new
+    if k == "why_not":
+        cid = _find(a.get("who"), s, plan)
+        if not cid: return same("I can't find that creator. Use the number in their name, or ask about the biggest one I left out.")
+        s["last"] = cid; w = engine_why_not(DATA, brief_of(s), cid, plan)
+        if w["status"] == "already_in_plan": return act({"type": "why", "who": cid}, s, plan)
+        c = BY[cid]; f = dict(avg=F(num(c["pred"]["avg"]), "model"), price=F(inr(c["price"]), "price"), fol=F(num(c["followers"]), "data"), vpr=F(f"{w['views_per_rupee'] * 1000:,.0f}", "calc"), fit=F(pct(w["fit"]), "data"))
+        if w["forced_plan"] is None:
+            r = low(join(RISK.get(x, x) for x in w["reason"][6:].split(","))); f["rs"] = F(pct(max(c["risks"].get(x, 0) for x in w["reason"][6:].split(","))), "data")
+            return same(f"{nm(cid)} reaches people, but {{{{rs}}}} of their recent posts touch on {r}, which we're avoiding. I won't add them unless you lift that rule.", f)
+        new = w["forced_plan"]; dv = w["difference"]["expected_views_change"]; out = w["difference"]["removed"]
+        entered = any(r["id"] == cid for r in new["picks"]); low_v = w["lowest_in_plan"]
+        avgv = plan["totals"]["expected_views"] / max(1, plan["totals"]["spent"]); f["pl"] = F(f"{avgv * 1000:,.0f}", "calc")
+        t = f"{nm(cid)} would bring about {{{{avg}}}} views for {{{{price}}}} a post. That's {{{{vpr}}}} views per thousand rupees, against {{{{pl}}}} across the plan. "
+        if w["fit"] < .15: t += "They also rarely post about your topics. "
+        if not entered: return same(t + "One post also breaks the limit on how much any one creator can take.", f)
+        f.update(dv=F(num(abs(dv)), "model"), rm=F(count(len(out), "creator"), "calc"))
+        t += ("Adding them means dropping {{rm}}" if out else "I could add them without dropping anyone") + (", and I'd expect {{dv}} fewer views in total. I'd leave them out." if dv < 0 else ", and I'd expect {{dv}} more views in total. It's a fair swap if you like them.")
+        return same(t, f, [dict(label="Put them in anyway" if dv < 0 else "Put them in", action={"type": "include", "ids": [cid]}), dict(label="Leave them out", dismiss=True)])
+    if k == "why":
+        r = next((r for r in plan["picks"] if r["id"] == a.get("who")), None)
+        if not r: return act({"type": "why_not", "who": a.get("who")}, s, plan)
+        s["last"] = r["id"]; p = r["per_post"]; rank = 1 + sorted(plan["picks"], key=lambda x: -x["views_per_rupee"]).index(r)
+        f = dict(avg=F(num(p["avg"]), "model"), price=F(inr(r["price_per_post"]), "price"), rk=F(f"{rank} of {len(plan['picks'])}", "calc"), usual=F(num(r["usual"]), "data"), mid=F(num(p["mid"]), "model"), lo=F(num(p["low"]), "model"), hi=F(num(p["high"]), "model"), fit=F(pct(r["fit"]), "data"))
+        t = f"{nm(r['id'])} ranks {{{{rk}}}} in this plan for views per rupee, at about {{{{avg}}}} a post for {{{{price}}}}. A typical post should get {{{{mid}}}} views, against their usual {{{{usual}}}}. The doubt is the spread, from {{{{lo}}}} to {{{{hi}}}}."
+        return same(t, f, [dict(label="Drop them", action={"type": "exclude", "ids": [r["id"]]})])
+    if k == "include":
+        ids = [i for i in a["ids"] if i in BY]
+        if not ids: return same("I can't find that creator. Check the number in their name.")
+        bad = [i for i in ids if any(BY[i]["risks"].get(r, 0) >= META.get("risk_share", .1) for r in s["avoid"])]
+        if bad: return act({"type": "why_not", "who": bad[0]}, s, plan)
+        s["include"] = list(dict.fromkeys(s["include"] + ids)); s["exclude"] = [i for i in s["exclude"] if i not in ids]; new = plan_of(s)
+        if not all(any(r["id"] == i for r in new["picks"]) for i in ids): s["include"] = [i for i in s["include"] if i not in ids]; return same("I can't fit them in. One post costs more than the limit for a single creator at this budget.")
+        return replan(f"{join(nm(i) for i in ids)} {'is' if len(ids) == 1 else 'are'} in.")
+    if k == "exclude":
+        ids = [i for i in a["ids"] if i in BY]; s["exclude"] = list(dict.fromkeys(s["exclude"] + ids)); s["include"] = [i for i in s["include"] if i not in ids]
+        return replan(f"{join(nm(i) for i in ids)} {'is' if len(ids) == 1 else 'are'} out, and I won't suggest them again." if ids else "")
+    if k == "topics":
+        old = dict(s["topics"]); ok = lambda d: {t: float(w) for t, w in (d or {}).items() if t in TOPIC}
+        if a.get("set"): s["topics"] = ok(a["set"]) or old
+        s["topics"].update(ok(a.get("add")));
+        for t in a.get("remove") or []: s["topics"].pop(t, None)
+        if not s["topics"]: s["topics"] = old; return same("That would leave me with no topics to look for. What should creators post about instead?")
+        s["avoid"] = list(dict.fromkeys(s["avoid"] + U.caution(s["topics"]))); s["asked"] = True; new = plan_of(s)
+        if not new["picks"]: s["topics"] = old; return same("Nobody in the data posts enough about that, so I've kept the plan as it was.")
+        return replan(f"I'm now looking for creators who post about {(join(low(TOPIC[t]) for t in s['topics']))}.")
+    if k == "avoid":
+        s["avoid"] = list(dict.fromkeys(s["avoid"] + [r for r in a["risks"] if r in RISK])); return replan(f"I'll stay away from {join(RISK[r].lower() for r in s['avoid'])}.")
+    if k == "allow":
+        s["avoid"] = [r for r in s["avoid"] if r not in a["risks"]]; return replan("I've lifted that rule.")
+    if k == "spread":
+        s["spread"] = bool(a["on"]); s["asked"] = True; new = plan_of(s); top = lambda p: max((r["amount"] + r["held"] for r in p["picks"]), default=0)
+        return replan("The money is spread wider now, with no creator getting more than {{top}}." if s["spread"] else "I'm backing the strongest creators harder again, up to {{top}} each.", dict(top=F(inr(top(new)), "price")))
+    if k == "no_mega": s["no_mega"] = True; return replan("No creators with a million followers or more.")
+    if k == "max_price": s["max_price"] = a["money"]; return replan("Nobody over {{mp}} a post.", dict(mp=F(inr(a["money"]), "you")))
+    if k == "keep": s["asked"] = True; return same("Good, I'll keep the plan as it is.")
+    if k == "agents":
+        e = plan["agent_effect"]; L = []; f = {}
+        for i, (key, nme, ph) in enumerate((("intel", "Influencer Intel", None), ("trend", "Trend Scout", "trends"), ("auditor", "Campaign Auditor", "audit"))):
+            mv = e[key]["money_moved"]; f[f"m{i}"] = F(inr(mv), "calc")
+            L.append(f"{nme} {'moved {{m%d}}' % i if mv else 'changed nothing'}" + (" using placeholder figures" if ph and unfinished(ph) and mv else " and isn't finished yet" if ph and unfinished(ph) else ""))
+        p = [r for r in plan["picks"] if r["decision"] == "pilot"]
+        return same(f"Compared with the same plan without each agent: {join(L)}." + (f" They disagreed on {join(nm(r['id']) for r in p)}. The forecast was strong but the numbers looked unusual, so I settled on one trial post with the rest held." if p else " They didn't disagree on anyone in this plan."), f)
+    if k == "trust":
+        T = plan["totals"]; f = dict(lo=F(num(T["low"]), "model"), hi=F(num(T["high"]), "model")); t = "I'm fairly sure about the range, and much less sure about any single creator. Plan for somewhere between {{lo}} and {{hi}} views. "
+        for i, x in enumerate((EVIDENCE or {}).get("headlines", [])[:3]): t += x["text"] + " "; f.update({k2: F(v, "test") for k2, v in x.get("facts", {}).items()})
+        return same(t + "Every figure here comes from a model trained on real posts, and you can tap any of them to see its source.", f)
+    if k == "risks":
+        R = risks(s, plan); f, t = {}, ""
+        for i, segs in enumerate(R[:2]):
+            for j, g in enumerate(segs):
+                if "v" in g: f[f"r{i}{j}"] = g; t += f"{{{{r{i}{j}}}}}"
+                else: t += g["t"]
+            t += " "
+        return same("Here's what worries me. " + t + ("" if s["spread"] else "Spreading the money wider would make the first one matter less."), f, [] if s["spread"] else [dict(label="Spread it wider", action={"type": "spread", "on": True})])
+    if k == "prices": return same("Prices are simulated. They run from {{a}} a post for small accounts to {{b}} for those with a million followers or more. Get real quotes before you book, because the order of the picks depends on them.", dict(a=F(inr(min(c["price"] for c in DATA["creators"])), "price"), b=F(inr(max(c["price"] for c in DATA["creators"])), "price")))
+    if k == "trends":
+        tp = [t for t in a.get("topics") or {} if t in TREND and t not in s["topics"]] or list(s["topics"]); ts = sorted(tp, key=lambda t: -TREND[t]["growth"]); f = {f"g{i}": F(pct(abs(TREND[t]["growth"] - 1)), _trend_src()) for i, t in enumerate(ts)}
+        return same((join(f"{low(TOPIC[t])} is {growth_words(TREND[t]['growth'], f'g{i}')}" for i, t in enumerate(ts)).capitalize() + "." if ts else "I'm looking across every topic.") + (" These are placeholders until the trend forecast is finished." if unfinished("trends") else ""), f)
+    if k == "audit":
+        fl = [r for r in plan["picks"] if r["audit"]["flags"]]
+        if unfinished("audit"): return same("I haven't checked anyone's numbers yet, because that agent is still being built. Treat every creator here as unchecked.")
+        return same(f"I'd check {join(nm(r['id']) for r in fl)} before spending more. {fl[0]['audit']['flags'][0]['text']} It's something to look into, not proof of anything." if fl else "Nobody in this plan has unusual numbers for their size.")
+    return same("I didn't follow that. You can change the budget, ask why someone is in or out, tell me what to avoid, or ask what could go wrong.")
+
+def outcome(s):
+    """After approval: what the chosen creators' next posts really got, and what the pilot rule would have done."""
+    real = outcomes(); plan = plan_of(s); rows, tot, exp, inside, n = [], 0, 0, 0, 0
+    for r in plan["picks"]:
+        v = [x or 0 for x in real.get(r["id"], [])]; got = v[:r["posts"]]; note = None; post2 = 0
+        if r["held"]:
+            ok = bool(got) and got[0] >= r["per_post"]["low"]; note = "Passed the trial, so the held money was released." if ok else "Missed the trial mark, so the held money stayed safe."
+            if ok: post2 = sum(v[1:1 + r["held"] // r["price_per_post"]])
+        for x in got: n += 1; inside += r["per_post"]["low"] <= x <= r["per_post"]["high"]
+        tot += sum(got) + post2; exp += r["expected_views"]; rows.append(dict(id=r["id"], name=name(r["id"], s["topics"]), got=num(sum(got) + post2), expected=num(r["expected_views"]), ratio=(sum(got) + post2) / max(1, r["expected_views"]), note=note, posts=len(got), planned=r["posts"]))
+    T = plan["totals"]; f = dict(t=F(num(tot), "real"), e=F(num(exp), "model"), lo=F(num(T["low"]), "model"), hi=F(num(T["high"]), "model"), i=F(f"{inside} of {n}", "real"))
+    res = dict(rows=rows, head=render("These creators really got {{t}} views.", f), sub=render(("That's inside" if T["low"] <= tot <= T["high"] else "That's above" if tot > T["high"] else "That's below") + " the range I gave, {{lo}} to {{hi}}. I expected {{e}}. {{i}} single posts landed inside their own range.", f), versus=None)
+    try:
+        from spendright.plan import most_followed_plan
+        m = most_followed_plan(DATA, brief_of(s)); mv = sum(sum((x or 0) for x in real.get(r["id"], [])[:r["posts"]]) for r in m["picks"])
+        res["versus"] = dict(text=render("The same money on the most-followed creators who fit would have got {{m}}.", dict(m=F(num(mv), "real"))), ours=tot, theirs=mv)
+    except ImportError: pass
+    return res

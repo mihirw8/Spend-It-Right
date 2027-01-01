@@ -1,0 +1,88 @@
+"""Web service. Stateless: the browser sends the plan's settings with each message, so any instance can answer."""
+import time, pathlib, collections
+from typing import Any, Dict, List, Optional
+from fastapi import FastAPI, Request
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+from core import brain as B, understand as U, llm
+from core.say import F, render, plain
+from core.fmt import inr, num, pct
+
+app = FastAPI(title="Spend It Right"); PUB = pathlib.Path(__file__).parent / "public"
+HITS = collections.defaultdict(collections.deque); PER_HOUR = 60
+def may_use_llm(ip):
+    """A public link must not be able to run up the bill. Past the limit the rules answer instead."""
+    q, now = HITS[ip], time.time()
+    while q and now - q[0] > 3600: q.popleft()
+    if len(q) >= PER_HOUR or not llm.ready(): return False
+    q.append(now); return True
+
+class State(BaseModel):
+    text: str = Field("", max_length=600); product: Optional[str] = Field(None, max_length=80); audience: Optional[str] = Field(None, max_length=80)
+    topics: Dict[str, float] = {}; avoid: List[str] = []; budget: float = Field(ge=B.MIN_BUDGET, le=B.MAX_BUDGET)
+    include: List[str] = Field([], max_length=60); exclude: List[str] = Field([], max_length=300); spread: bool = False; no_mega: bool = False
+    max_price: Optional[float] = None; asked: bool = False; last: Optional[str] = None
+    def clean(self):
+        s = self.model_dump(); s["topics"] = {k: min(1, max(.05, v)) for k, v in s["topics"].items() if k in B.TOPIC}; s["avoid"] = [r for r in s["avoid"] if r in B.RISK]
+        for k in ("include", "exclude"): s[k] = [i for i in s[k] if i in B.BY]
+        return s
+class Turn(BaseModel):
+    text: str = Field("", max_length=600); state: Optional[State] = None; action: Optional[Dict[str, Any]] = None
+    history: List[str] = Field([], max_length=8); goal: Optional[str] = Field(None, max_length=600)
+
+LABELS_T = ", ".join(f"{k} ({v})" for k, v in B.TOPIC.items()); LABELS_R = ", ".join(f"{k} ({v})" for k, v in B.RISK.items())
+def sheet(s, p):
+    """Everything the language model may mention, as named slots."""
+    T = p["totals"]; f = dict(budget=F(inr(s["budget"]), "you"), expected=F(num(T["expected_views"]), "model"), total_low=F(num(T["low"]), "model"), total_high=F(num(T["high"]), "model"), spent=F(inr(T["spent"]), "price"), held=F(inr(T["held"]), "price"), unspent=F(inr(T["unspent"]), "calc"), creators=F(T["creators"], "calc"), posts=F(T["posts"], "calc"))
+    L = [f"{k} = {v['v']}" for k, v in f.items()]
+    def add(r, where):
+        i = r["id"]; c = B.BY[i]; x = r["per_post"]; g = {"name": F(B.name(i, s["topics"]), "data"), "price": F(inr(r["price_per_post"]), "price"), "typical": F(num(x["mid"]), "model"), "low": F(num(x["low"]), "model"), "high": F(num(x["high"]), "model"), "average": F(num(x["avg"]), "model"), "usual": F(num(c["usual"]), "data"), "followers": F(num(c["followers"]), "data"), "fit": F(pct(r["fit"]), "data")}
+        if "amount" in r: g["amount"] = F(inr(r["amount"]), "price"); g["total_views"] = F(num(r["expected_views"]), "model")
+        for k, v in g.items(): f[f"{i}_{k}"] = v
+        L.append(f"[{where}] " + "; ".join(f"{i}_{k} = {v['v']}" for k, v in g.items()) + ("; numbers flagged: " + " ".join(z["text"] for z in r["audit"]["flags"]) if r["audit"]["flags"] else ""))
+    for r in p["picks"][:25]: add(r, r["decision"])
+    for r in p["rejected"][:6]: add(r, "left out, " + r["reason"])
+    for t in s["topics"]: f[f"trend_{t}"] = F(pct(abs(B.TREND[t]["growth"] - 1)), B._trend_src()); L.append(f"trend_{t} = {pct(abs(B.TREND[t]['growth'] - 1))} {'up' if B.TREND[t]['growth'] >= 1 else 'down'} on last month for {B.TOPIC[t]}")
+    L += ["Ranges are 80% ranges. Views are counted seven days after posting. Plan date is 13 January 2025."] + [f"Not finished, don't rely on it: {x}" for x in B.META.get("placeholders", [])]
+    return "\n".join(L), f
+
+def out(s, p, old=None, say=None, offers=(), **k):
+    return dict(state=s, view=B.view(s, p), changes=B.changes(old, p, s) if old and old is not p else None, reply=say, offers=list(offers), **k)
+
+@app.post("/api/turn")
+def turn(t: Turn, req: Request):
+    ip = (req.headers.get("x-forwarded-for") or (req.client.host if req.client else "")).split(",")[0]; text = t.text.strip()
+    if t.state is None:
+        full = f"{t.goal}. {text}" if t.goal else text
+        if not full: return JSONResponse({"error": "empty"}, 400)
+        g = (llm.goal(full, LABELS_T, LABELS_R) if may_use_llm(ip) else None) or U.goal(full)
+        tp = {k: v for k, v in g["topics"].items() if k in B.TOPIC}
+        if not tp: return {"ask": "What are you launching, and who is it for?", "goal": full[:600]}
+        if not g["money"]: return {"ask": "What can you spend in total?", "goal": full[:600]}
+        if not B.MIN_BUDGET <= g["money"] <= B.MAX_BUDGET: return {"ask": f"I can plan for anything from {inr(B.MIN_BUDGET)} to {inr(B.MAX_BUDGET)}. What can you spend?", "goal": full[:600]}
+        g["topics"] = tp; s = B.new_state(full, g); p = B.plan_of(s); return out(s, p)
+    s = t.state.clean(); p = B.plan_of(s); first = p; acts, answer, facts = None, None, {}
+    if t.action: acts = [t.action]
+    elif may_use_llm(ip):
+        sh, facts = sheet(s, p); r = llm.reply(text, s, sh, facts, "\n".join(h[:400] for h in t.history), LABELS_T, LABELS_R)
+        if r: acts, answer = r
+    if acts is None: acts = U.reply(text, s)
+    say, offers = [], []
+    for a in acts[:4]:
+        if a.get("type") in ("undo", "approve"): return {"do": a["type"]}
+        try: s, tx, f, offers, p = B.act(a, s, p)
+        except (KeyError, TypeError, ValueError, AttributeError): s, tx, f, offers, p = B.act({"type": "other"}, s, p)
+        say += ([{"t": " "}] if say else []) + render(tx, f)
+    if answer: say += ([{"t": " "}] if say else []) + render(answer, facts)
+    return out(s, p, first, say, offers)
+
+@app.post("/api/outcome")
+def outcome(s: State):
+    if not B._opt("outcomes.json"): return JSONResponse({"error": "no results"}, 404)
+    return B.outcome(s.clean())
+@app.get("/api/health")
+def health(): return {"ok": True, "language_model": llm.ready(), "data": B.META["version"], "placeholders": B.META.get("placeholders", [])}
+@app.get("/", include_in_schema=False)
+def home(): return FileResponse(PUB / "index.html")
+app.mount("/", StaticFiles(directory=PUB), name="public")

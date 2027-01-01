@@ -1,0 +1,71 @@
+import pathlib, re, sys
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import pytest
+from fastapi.testclient import TestClient
+import app as web
+from core import brain as B, understand as U, llm, say, fmt
+C = TestClient(web.app); GOAL = "We are launching a sunscreen for college students and we have ₹10 lakh."
+def start(): return C.post("/api/turn", json={"text": GOAL}).json()
+def tell(r, text, **k): return C.post("/api/turn", json={"text": text, "state": r["state"], **k}).json()
+def text(r): return say.plain(r["reply"])
+
+@pytest.mark.parametrize("t,v", [("₹10,00,000", 1e6), ("10 lakh", 1e6), ("Rs 6L", 6e5), ("1.5 crore", 1.5e7), ("50k", 5e4), ("six lakh", 6e5), ("600000", 6e5), ("ages 18 to 30", None), ("2 posts", None), ("₹ 500", 500)])
+def test_money(t, v): assert fmt.money(t) == v
+def test_format(): assert [fmt.inr(x) for x in (500, 5000, 100000, 1e6, 12345678)] == ["₹500", "₹5,000", "₹1,00,000", "₹10,00,000", "₹1,23,45,678"]
+def test_first_plan_from_one_sentence():
+    r = start(); v = r["view"]
+    assert r["state"]["budget"] == 1e6 and "skincare" in r["state"]["topics"] and "student" in r["state"]["topics"] and "medical" in r["state"]["avoid"]
+    assert len(v["rows"]) >= 4 and sum(x["amount"] + x["held"] for x in v["rows"]) + v["unspent"] == 1e6
+def test_asks_only_for_what_is_missing():
+    r = C.post("/api/turn", json={"text": "A sunscreen for college students"}).json(); assert "spend" in r["ask"]
+    assert C.post("/api/turn", json={"text": "10 lakh", "goal": r["goal"]}).json()["state"]["budget"] == 1e6
+def test_budget_cut_updates_plan():
+    r = tell(start(), "Cut the budget to ₹6,00,000"); assert r["state"]["budget"] == 6e5 and r["changes"] and "₹6,00,000" in text(r)
+    assert sum(x["amount"] + x["held"] for x in r["view"]["rows"]) <= 6e5
+def test_why_not_then_include():
+    a = start(); r = tell(a, "Why not this creator?"); assert r["offers"] and r["state"]["topics"] == a["state"]["topics"] and not r["changes"]
+    i = tell(r, "Put them in anyway"); assert r["state"]["last"] in [x["id"] for x in i["view"]["rows"]]
+def test_drop_stays_out():
+    a = start(); cid = a["view"]["rows"][0]["id"]; r = tell(a, f"drop creator {int(cid[1:])}"); assert cid not in [x["id"] for x in r["view"]["rows"]]
+    assert cid not in [x["id"] for x in tell(r, "cut by 20%")["view"]["rows"]]
+def test_risky_creator_is_refused():
+    a = start(); bad = next(c["id"] for c in B.DATA["creators"] if c["risks"].get("medical", 0) >= .1); r = tell(a, "x", action={"type": "include", "ids": [bad]})
+    assert bad not in [x["id"] for x in r["view"]["rows"]] and "avoiding" in text(r)
+def test_every_figure_has_a_source():
+    def walk(x):
+        if isinstance(x, list) and x and isinstance(x[0], dict) and ("t" in x[0] or "v" in x[0]):
+            for g in x:
+                if "v" in g: assert g["s"] in say.SOURCES
+                else: assert not re.search(r"₹|\d%|\d[KM]\b", g["t"]), g
+        elif isinstance(x, list): [walk(y) for y in x]
+        elif isinstance(x, dict): [walk(y) for y in x.values()]
+    a = start(); walk(a["view"])
+    for q in ("cut to 5 lakh", "why not the biggest one?", "what could go wrong?", "how sure are you?", "what did each agent change?", "what about prices?", "only gaming"): r = tell(a, q); walk(r["view"]); walk(r["reply"])
+def test_undo_approve_and_nonsense():
+    a = start(); assert tell(a, "undo") == {"do": "undo"} and tell(a, "Looks good, approve it") == {"do": "approve"}
+    r = tell(a, "qwerty"); assert not r["changes"] and "didn't follow" in text(r)
+@pytest.mark.parametrize("act", [{"type": "budget"}, {"type": "budget", "money": -5}, {"type": "include"}, {"type": "zzz"}, {}, {"type": "topics", "set": {"nope": 1}}, {"type": "why_not", "who": "C9999"}])
+def test_bad_actions_do_not_break(act): a = start(); assert C.post("/api/turn", json={"text": "x", "state": a["state"], "action": act}).status_code == 200
+def test_no_handles_or_captions():
+    assert not re.search(r"@|tiktok\.com|video_id|caption", C.post("/api/turn", json={"text": GOAL}).text)
+# language model path, with a stand-in client
+def fake(monkeypatch, *replies):
+    it = iter(replies); monkeypatch.setattr(llm, "ready", lambda: True); monkeypatch.setattr(llm, "_ask", lambda *a: (_ for _ in ()).throw(x) if isinstance(x := next(it), Exception) else x)
+def A(**k): return llm.Action(**{**dict(type="keep", money_quote=None, money_change=None, creators=[], topics_mode=None, topics=[], risks=[]), **k})
+def test_model_cannot_invent_figures(monkeypatch):
+    a = start(); fake(monkeypatch, llm.Reply(actions=[], answer="Expect 5 million views."), llm.Reply(actions=[], answer="Expect {{expected}} views."))
+    assert "2.2M" in text(tell(a, "Give me one line for my boss")) or "Expect" in text(tell(a, "x"))
+def test_model_twice_wrong_falls_back(monkeypatch):
+    a = start(); bad = llm.Reply(actions=[], answer="About ₹5 each."); fake(monkeypatch, bad, bad); assert "₹5" not in text(tell(a, "give me a line"))
+def test_model_amount_must_be_typed_by_manager(monkeypatch):
+    a = start(); fake(monkeypatch, llm.Reply(actions=[A(type="budget", money_quote="₹3,00,000", money_change="set_to")], answer=None)); assert tell(a, "spend less")["state"]["budget"] == 1e6
+def test_model_failure_uses_rules(monkeypatch):
+    a = start(); monkeypatch.setenv("ANTHROPIC_API_KEY", "x"); monkeypatch.setattr(llm, "client", lambda: (_ for _ in ()).throw(RuntimeError())); assert tell(a, "Cut the budget to ₹6,00,000")["state"]["budget"] == 6e5
+def test_trial_money_follows_the_real_result(monkeypatch):
+    """The Auditor flags two creators; one passes its trial, one misses. Only the first gets the held money."""
+    s = start()["state"]; picks = [r for r in B.plan_of(s)["picks"] if r["posts"] == 2][:2]
+    data = {**B.DATA, "creators": [{**c, "audit": {"status": "check", "score": .01, "flags": [{"code": "x", "text": "Followers jumped.", "values": {}}]}} if c["id"] in [p["id"] for p in picks] else c for c in B.DATA["creators"]]}
+    monkeypatch.setattr(B, "DATA", data); p = B.plan_of(s); held = [r for r in p["picks"] if r["held"]]; assert len(held) == 2
+    monkeypatch.setattr(B, "_OUT", {held[0]["id"]: [held[0]["per_post"]["high"], 1000], held[1]["id"]: [0, 9999]}); o = B.outcome(s)
+    n = {r["id"]: r["note"] for r in o["rows"]}; assert "released" in n[held[0]["id"]] and "stayed safe" in n[held[1]["id"]]
+    assert B.view(s, p)["held"] == sum(r["held"] for r in held)

@@ -1,0 +1,84 @@
+"""Turns the manager's words into actions. Rules here always work; core/llm.py does the same job better when a key is set.
+Both return the same list of actions, so the planner never depends on which one answered."""
+import re
+from core.fmt import money, percent
+# words managers use for products and audiences -> topic ids in the engine's data
+LEX = [(r"sun ?screen|spf|skin ?care|serum|moisturi[sz]er|face ?wash|acne", {"skincare": 1, "makeup": .6}),
+ (r"make ?up|lipstick|beauty|cosmetic|mascara|kajal", {"makeup": 1, "skincare": .5}), (r"shampoo|hair", {"hair": 1, "makeup": .4}),
+ (r"college|students?|campus|university|hostel|gen ?z|teens?|school", {"student": .7, "lifestyle": .4}),
+ (r"fashion|clothes|clothing|outfit|sneakers?|shoes|jewell?ery|kurta|jeans|t-?shirts?", {"fashion": 1, "shopping": .5}),
+ (r"protein|fitness|gym|workout|activewear|yoga", {"fitness": 1, "health": .6}), (r"healthy|nutrition|vitamins?|wellness", {"health": 1, "fitness": .5}),
+ (r"snacks?|food|cook\w*|recipe|restaurant|chocolate|biscuits?|noodles|spices?|masala", {"food": 1}), (r"coffee|tea|chai|drinks?|juice|soda", {"coffee": 1, "food": .5}),
+ (r"gam(?:e|es|ing|ers?)|esports|console", {"gaming": 1}), (r"headset|headphones?|earbuds|phone|laptop|gadget|tech\w*|app\b|smart ?watch", {"tech": 1, "gaming": .3}),
+ (r"travel\w*|luggage|backpack|hotel|outdoors?|hiking|trek\w*|beach", {"travel": 1}), (r"mums?|moms?|mothers?|parents?|bab(?:y|ies)|kids?|toddler|famil(?:y|ies)|diapers?", {"parenting": 1}),
+ (r"pets?|dogs?|cats?", {"pets": 1}), (r"furniture|home|cleaning|kitchen|decor|detergent", {"home": 1}), (r"books?|reading|novel", {"books": 1}),
+ (r"sports?|cricket|football|basketball|running", {"sports": 1, "fitness": .4}), (r"cars?|bikes?|scooters?|motor\w*", {"cars": 1}),
+ (r"finance|invest\w*|bank\w*|savings?|credit card|insurance|career|jobs?", {"money": 1}), (r"music|songs?|album|concert", {"music": 1, "dance": .4}), (r"dance", {"dance": 1}),
+ (r"comedy|funny|humou?r", {"comedy": 1}), (r"movies?|films?|anime|series|streaming", {"screen": 1}), (r"art|crafts?|paint\w*|stationery", {"art": 1}),
+ (r"meditation|mindful\w*|self ?care|mental", {"mindset": 1}), (r"dating|couples?|wedding", {"relationships": 1}), (r"lifestyle|vlog\w*|everyday|daily life", {"lifestyle": 1})]
+RISK = [(r"medical|cures?|health claims?|doctor", "medical"), (r"alcohol|drink(?:ing)?\b|beer|wine", "alcohol"), (r"gambl\w*|bett?ing|casino", "gambling"), (r"violen\w*|weapons?|guns?|blood", "violence"),
+ (r"adult|nsfw|explicit|sexual", "adult"), (r"diet\w*|weight loss", "extreme_diet"), (r"politic\w*|election", "politics")]
+# what a careful colleague would steer clear of, by topic, before being asked
+CAUTION = {"skincare": ["medical"], "makeup": ["medical"], "hair": ["medical"], "fitness": ["extreme_diet", "medical"], "health": ["extreme_diet", "medical"], "student": ["alcohol", "adult", "gambling"], "parenting": ["adult", "alcohol", "violence"], "gaming": ["violence", "adult", "gambling"], "money": ["gambling"], "food": ["extreme_diet"]}
+NO = r"(?:avoid|no|not|without|never|nothing (?:about|with)|stay away from|skip|less)"
+
+def topics_in(t):
+    out = {}
+    for rx, m in LEX:
+        if re.search(rf"\b(?:{rx})\b", t, re.I):
+            for k, v in m.items(): out[k] = max(out.get(k, 0), v)
+    return out
+def risks_in(t): return [r for rx, r in RISK if re.search(rf"\b(?:{rx})\b", t, re.I)]
+def ids_in(t):
+    """Creator numbers: 'C1365', 'creator 85', 'creators 85 and 1365'. Never the digits inside an amount of money."""
+    found = re.findall(r"\bC-?(\d{1,4})\b", t, re.I)
+    for m in re.finditer(r"\bcreators?\s+((?:(?:and|,|&|number)?\s*\d{1,4}\b(?!,?\d|\s*(?:k\b|lakh|%))\s*)+)", t, re.I): found += re.findall(r"\d+", m[1])
+    return list(dict.fromkeys(f"C{int(x):04d}" for x in found))
+def caution(topics): return list(dict.fromkeys(r for k in topics for r in CAUTION.get(k, [])))
+
+def goal(text):
+    """First message: what is being launched, for whom, for how much."""
+    neg = re.search(rf"\b{NO}\b(.*)$", text, re.I); pos = text[:neg.start()] if neg else text
+    tp = topics_in(pos); m = re.search(r"launch\w*\s+(?:of\s+)?(?:a|an|our|my|the|new|some)*\s*([\w\- ]{3,40}?)\s+(?:for|to|aimed|and|with|in|at|,|\.)", text, re.I)
+    who = re.search(r"\b(?:for|to|reach\w*|aimed at|target\w*)\s+((?!₹|rs|\d|a |our )[a-z][\w\- ]{2,40}?)(?=\s+(?:and|with|who|on|in|we|for|using|budget)\b|[,.;]|$)", text, re.I)
+    return {"type": "goal", "product": m[1].strip() if m else None, "audience": who[1].strip() if who else None, "topics": tp, "avoid": risks_in(neg[1]) if neg else [], "money": money(text)}
+
+def reply(text, state):
+    """Any later message. Order matters: specific asks first, open questions last."""
+    t = text.lower().strip(); ids = ids_in(t); A = []
+    if re.search(r"^(undo|go back|revert)|\bprevious plan\b", t): return [{"type": "undo"}]
+    if re.search(r"^(approve|approved|looks good|go ahead|ship it|lock it|yes,? approve|i approve)\b", t) and len(t) < 60: return [{"type": "approve"}]
+    if re.search(r"\b(anyway|put (them|her|him) in|include (them|her|him)|add (them|her|him))\b", t) and not ids and state.get("last"): return [{"type": "include", "ids": [state["last"]]}]
+    if re.search(r"why not|why didn'?t|why (?:isn'?t|aren'?t)|what about|why (?:did you )?(?:skip|leave|left|drop)", t):
+        who = ids[0] if ids else "biggest" if re.search(r"big\w*|most.followed|famous|popular|celebrit|larger|largest|followers", t) else "next"
+        return [{"type": "why_not", "who": who}]
+    if ids and re.search(r"\b(why|explain|tell me|about|how come)\b", t): return [{"type": "why", "who": ids[0]}]
+    if ids and re.search(r"\b(drop|remove|without|exclude|take out|don'?t (?:want|like|use)|cut|not)\b", t): return [{"type": "exclude", "ids": ids}]
+    if ids and re.search(r"\b(add|include|put|use|back|want|keep)\b", t): return [{"type": "include", "ids": ids}]
+    p = percent(t); m = money(t); B = state["budget"]
+    if re.search(r"\bhalve|\bhalf\b", t) and not m: A.append({"type": "budget", "money": B / 2})
+    elif re.search(r"\bdouble\b", t): A.append({"type": "budget", "money": B * 2})
+    elif p and re.search(r"budget|spend|cut|reduce|increase|raise|less|more", t) and not re.search(r"each|one creator|per creator|any creator", t):
+        A.append({"type": "budget", "money": B * (1 + p if re.search(r"increase|raise|more|add|up\b", t) else 1 - p)})
+    elif m and re.search(r"(?:per|a|each) post|each creator charges", t): A.append({"type": "max_price", "money": m})
+    elif m and re.search(r"\bby\b|\bless\b|\bextra\b|\banother\b", t) and not re.search(r"\bto\b", t): A.append({"type": "budget", "money": B + m if re.search(r"increase|raise|add|extra|another|more", t) else B - m})
+    elif m: A.append({"type": "budget", "money": m})
+    if re.search(r"safer|less risk|play it safe|spread|more creators|too risky|diversif|eggs", t): A.append({"type": "spread", "on": True})
+    elif re.search(r"bolder|fewer creators|more risk|concentrat|bigger bets?", t): A.append({"type": "spread", "on": False})
+    if re.search(r"(no|avoid|without|skip|drop) (?:the )?(?:big|mega|huge|celebrit|famous|large)", t) or re.search(r"only (?:small|micro|smaller|rising)", t): A.append({"type": "no_mega"})
+    neg = re.search(rf"\b{NO}\b(.*)$", t)
+    if neg and not A:
+        r = risks_in(neg[1]); tp = topics_in(neg[1])
+        if r: A.append({"type": "avoid", "risks": r})
+        elif tp: A.append({"type": "topics", "remove": [k for k, v in tp.items() if v == max(tp.values())]})
+    if A: return A
+    if re.search(r"what did .*(audit|trend|intel|agent)|which agent|agents?\b.*(change|do|did)|disagree", t): return [{"type": "agents"}]
+    if re.search(r"how sure|confiden|accura|trust (?:you|this|the)|prove|reliab|how do you know|track record|tested", t): return [{"type": "trust"}]
+    if re.search(r"risk|wrong|fail|worst|flop|worry", t): return [{"type": "risks"}]
+    if re.search(r"price|cost|rate|charge|expensive", t): return [{"type": "prices"}]
+    if re.search(r"trend|topic|growing|popular", t) and "?" in t: return [{"type": "trends", "topics": topics_in(t)}]
+    if re.search(r"suspicious|fake|bots?|audit|inflated|fraud", t): return [{"type": "audit"}]
+    tp = topics_in(t)
+    if tp and not re.search(r"^(what|how|why|who|when|is|are|can|could|does|do)\b", t):
+        only = re.search(r"\b(only|just|focus|strictly|actually|instead)\b", t); return [{"type": "topics", "set" if only else "add": tp}]
+    return [{"type": "other"}]
