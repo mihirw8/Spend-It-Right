@@ -247,3 +247,4 @@ def test_live_answers_found_wrong_on_vercel(monkeypatch):
     F = {"note_y": {"v": "2025"}, "budget": {"v": "₹10,00,000"}}; assert llm.safe("Posts go up to early note_y.", F)[0] == "Posts go up to early {{note_y}}." and llm.safe("{{budget}} [₹10,00,000] is the budget.", F)[0] == "{{budget}} is the budget."
     for bad in ("Posts go up to note_z.", "It needs thirteen creators.", "Spread the remaining {{budget}} wider."): assert llm.safe(bad, F)[0] is None, bad
     assert llm.safe("That is fine. We can look at creators to be", F)[0] == "That is fine."
+    F = {"note_tp": {"v": "73%"}, "creators": {"v": "10"}, "C1341_name": {"v": "Daily life creator 1341"}}; assert llm.safe("{{creators}} creators take {{note_tp}} of the spend.", F)[0] is None and llm.safe("{{C1341_name}} and others take {{note_tp}} of the spend.", F)[0]

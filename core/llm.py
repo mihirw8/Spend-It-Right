@@ -191,7 +191,8 @@ BANNED = [(r"\b(?:most|highest|bigg?\w*|larg\w*|huge|more|higher)\b.{0,12}\b(?:f
           (r"\b(?:capped|limited|limit|cap)\b.{0,12}(?:\bat |\bto )?\{\{(?:creators|note_n|note_wn|one_post_each_creators|spread_wider_creators)\}\}", "nobody limits the number of creators"), (r"\b(?:remaining|leftover|left over|unspent|uncommitted)\b.{0,8}\{\{(?:budget|spent)\}\}", "the whole budget isn't what's left"), (r"hashtags?\b.*\b(?:bring|get|drive|boost|increase|raise|add|mean|more)\w*\b.*\bviews", "hashtags don't bring more views"), (r"\b(?:fake|bots?|fraud\w*|cheat\w*|bought (?:followers|views|likes))\b", "don't accuse anyone"),
           (r"\bguarantee|\bpromise|\bfor certain\b|\bdefinitely will\b", "don't promise a result"), (r"\b(?:will|should|expect|likely)\b.*\b(?:sales|orders|revenue|sell)\b", "don't predict sales")]
 def problems(text, facts):
-    return unsourced(text, facts) + [why for rx, why in BANNED if re.search(rx, text, re.I) and not re.search(NEG, text, re.I)]
+    top = ["that share belongs to the few biggest creators, so name them"] if re.search(r"\{\{note_t[pv]\}\}", text) and not re.search(r"_name\}\}|\b(?:top|biggest|largest|few)\b", text) else []
+    return unsourced(text, facts) + top + [why for rx, why in BANNED if re.search(rx, text, re.I) and not re.search(NEG, text, re.I)]
 def tidy(text, facts):
     """Small slips that don't need a second request: a single brace, markdown, or a figure typed out that is exactly one on the sheet."""
     t = re.sub(r"(?<!\{)\{(\w+)\}(?!\})", r"{{\1}}", text or ""); t = re.sub(r"\*\*|`|^#+ ", "", t); t = " ".join(re.sub(r"\s*\u2014\s*", ", ", t).split())
