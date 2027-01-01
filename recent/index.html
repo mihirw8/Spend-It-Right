@@ -27,7 +27,10 @@
 .c h4{margin:0;font-size:20px;font-weight:650}.c .who{color:var(--plum);font-weight:600}
 .c p{max-width:66ch}.c .soft,.soft{color:var(--soft)}
 .c .m{text-align:end}.c .m b{display:block;font-size:25px;line-height:1.15;font-stretch:88%}.c .m small{display:block;font-size:15px;color:var(--soft)}
-.reels{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:15px;color:var(--soft);list-style:none;padding:0;margin:6px 0 0}.reels .on{color:var(--ink);font-weight:600}
+.facts{display:flex;flex-wrap:wrap;gap:8px 26px;margin:10px 0 4px}.facts div{display:flex;flex-direction:column-reverse}.facts dt{font-size:14px;color:var(--soft)}.facts dd{margin:0;font-weight:650}
+.c details{grid-column:1/-1}.c summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600;color:var(--plum)}
+.posts{list-style:none;padding:0;margin:0;display:grid;gap:12px}.posts li{background:var(--wash);border-radius:10px;padding:10px 14px}.posts .on{box-shadow:inset 0 0 0 2px #e3b3cc}.posts b{font-weight:600}.posts a{color:var(--plum);font-weight:600}.posts p{overflow-wrap:anywhere;font-size:16px}
+.handle{font-size:16px}
 .warn{background:#fff3d9;border-radius:8px;padding:8px 12px;margin-top:8px}
 .sw{margin-inline-start:auto;display:flex;gap:8px;align-items:center;font-size:15px;min-height:44px}.sw input{width:20px;height:20px;accent-color:var(--plum)}
 header a{color:var(--ink)}
@@ -35,7 +38,7 @@ header a{color:var(--ink)}
 </style>
 </head>
 <body>
-<header><span class="mark">Spend It Right</span><a href="/" class="quiet">Main app</a><label class="sw"><input type="checkbox" id="names">Show real names (turn off before recording)</label></header>
+<header><span class="mark">Spend It Right</span><a href="/" class="quiet">Main app</a><label class="sw"><input type="checkbox" id="hide">Hide names for recording</label></header>
 <section class="ask-bar"><div class="in">
   <h1 id="title">Your recent Instagram creators</h1>
   <p id="need" hidden>Choose your spreadsheet. It's copied to a private folder inside this project on your computer and is never uploaded. <button class="pick" id="pick" type="button">Choose file</button></p>

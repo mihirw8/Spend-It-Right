@@ -24,8 +24,8 @@ def test_plan_uses_the_middle_reel_and_gives_thin_evidence_one_trial(c):
     assert (A["est"], A["posts"], A["amount"]) == (100000, 2, 80000) and (B["posts"], B["reels"]) == (1, 1) and "barely a guess" in B["basis"] and [r["id"] for r in p["rest"]] == [4] and len(p["no_reel"]) == 1 and "not a forecast" in p["sub"]
 def test_odd_likes_are_a_check_not_an_accusation(c): r = ask(ready(c), "travel bags, 10 lakh")["plan"]["picks"][0]; assert r["posts"] == 1 and "not an accusation" in r["check"]
 def test_names_handles_links_and_captions_stay_hidden_until_asked(c):
-    ready(c); q = "home decor brand, 10 lakh"; t = str(ask(c, q)) + str(c.get("/recent/status").json()); assert not any(x in t.lower() for x in ("potter", "lamp_y", "instagram.com", "9000000000", "<b>"))
-    assert ask(c, q, names=True)["plan"]["picks"][0]["who"]["handle"] == "potter_x"
+    ready(c); q = "home decor brand, 10 lakh"; t = str(ask(c, q)) + str(c.get("/recent/status").json()) + str(c.get("/recent/all").json()); assert not any(x in t.lower() for x in ("potter", "lamp_y", "instagram.com", "9000000000", "<b>"))
+    assert ask(c, q, names=True)["plan"]["picks"][0]["who"]["handle"] == "potter_x"; L = c.get("/recent/all?names=true").json()["all"]; r = L[0]; assert len(L) == 7 and r["who"]["url"].endswith("/potter_x/") and dict(r["insights"])["Middle reel"] == "100K views" and "[phone number]" in r["list"][0]["caption"] and "9000000000" not in str(L)
 def test_no_match_is_said_plainly_and_follow_ups_work(c):
     assert c.get("/recent").status_code == 200; ready(c); p = ask(c, "sunscreen for college students, 10 lakh")["plan"]; assert not p["picks"] + p["rest"] and p["head"].startswith("Nobody here") and p["menu"]
     a = ask(c, "home decor brand, 10 lakh"); b = ask(c, "drop creator 1", a["state"]); assert [r["id"] for r in b["plan"]["picks"]] == [2] and ask(c, "cut the budget to 1 lakh", a["state"])["state"]["budget"] == 1e5 and "100K views" in ask(c, "why creator 1", a["state"])["say"] and "ask" in ask(c, "hmm", a["state"])

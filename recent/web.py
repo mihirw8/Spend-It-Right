@@ -59,6 +59,11 @@ def turn(d, text, s, names):
         s = {"topics": g["topics"], "budget": b, "exclude": []}
     else: return {"ask": "Tell me the product and the budget, like: a tea brand, ₹10 lakh." if not s else "I didn't catch that. Name a product, change the budget, or ask about a creator by number."}
     return {"state": s, "say": say, "plan": R.plan(d, s, names)}
+@web.get("/all")
+def everyone(names: bool = False):
+    try: d = loaded()
+    except ValueError as e: return JSONResponse({"error": str(e)}, 400)
+    return {"all": R.everyone(d, names) if d else []}
 @web.post("/plan")
 async def plan(req: Request):
     try: d = loaded()

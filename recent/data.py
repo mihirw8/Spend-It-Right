@@ -62,10 +62,10 @@ def read(raw):
     for r in rows[1:]:
         g = {h: (r[i] if i < len(r) else None) for i, h in enumerate(head)}; h = str(g["handle"] or "").strip()
         if not h: continue
-        c = C.setdefault(h, dict(id=len(C) + 1, who=dict(name=g.get("creator_name") or h, handle=h), followers=_n(g["followers"]), posts=[])); checked = checked or _day(g.get("date_checked"))
+        c = C.setdefault(h, dict(id=len(C) + 1, who=dict(name=g.get("creator_name") or h, handle=h, city=g.get("city")), followers=_n(g["followers"]), posts=[])); checked = checked or _day(g.get("date_checked"))
         if not g["post_url"]: continue
         v, l = _n(g["views"]), _n(g["likes"]); au = str(g.get("post_author_name") or "").strip()
-        c["posts"].append(dict(reel="reel" in str(g["post_type"]).lower(), url=str(g["post_url"]), day=_day(g["post_date"]), views=v, likes=l, own=not au or au.lower() in (str(g.get("creator_name") or "").strip().lower(), h.lower()), topics=topics_of(g["caption"]), brand=bool(re.search(r"#(?:with|team)[a-z]+|#\w*(?:samsung|ad|sponsored|gifted)\b|\bpaid partnership\b", str(g["caption"] or ""), re.I) or {m.lower().rstrip(".") for m in re.findall(r"(?<!\w)@([\w.]+)", str(g["caption"] or ""))} - {h.lower()})))
+        c["posts"].append(dict(comments=_n(g.get("comments")), shares=_n(g.get("shares")), caption=str(g["caption"] or ""), reel="reel" in str(g["post_type"]).lower(), url=str(g["post_url"]), day=_day(g["post_date"]), views=v, likes=l, own=not au or au.lower() in (str(g.get("creator_name") or "").strip().lower(), h.lower()), topics=topics_of(g["caption"]), brand=bool(re.search(r"#(?:with|team)[a-z]+|#\w*(?:samsung|ad|sponsored|gifted)\b|\bpaid partnership\b", str(g["caption"] or ""), re.I) or {m.lower().rstrip(".") for m in re.findall(r"(?<!\w)@([\w.]+)", str(g["caption"] or ""))} - {h.lower()})))
     if not C: raise ValueError("There are no creators in this file.")
     for c in C.values(): _judge(c)
     days = [p["day"] for c in C.values() for p in c["posts"] if p["day"]]
@@ -93,6 +93,26 @@ def menu(D):
         if c["est"] and c["price"]:
             for k in {k for p in c["posts"] if p["own"] for k in p["topics"]}: out[k] = out.get(k, 0) + 1
     return [dict(topic=k, label=LABEL[k], n=n) for k, n in sorted(out.items(), key=lambda x: (-x[1], x[0]))]
+def snippet(t):
+    """The start of a caption, without phone numbers."""
+    t = re.sub(r"\+?\d[\d\s-]{8,}\d", "[phone number]", re.sub(r"\s+", " ", t)).strip(); return t if len(t) <= 140 else t[:140].rsplit(" ", 1)[0] + "..."
+def profile(c):
+    U = f"https://www.instagram.com/{c['who']['handle']}/"; return dict(c["who"], url=U if re.fullmatch(r"[\w.]{1,40}", c["who"]["handle"]) else None)
+def insights(c):
+    """Plain facts from this week's posts. Joint posts on someone else's account are counted as posts but not in the averages."""
+    R = c["reels"]; P = c["posts"]; n = sum(p["reel"] for p in P); own = [p for p in R if p["likes"]]; com = [p["comments"] for p in P if p["own"] and p["comments"] is not None]; out = [["Posted this week", say_join([n_(n, "reel")] * (n > 0) + [n_(len(P) - n, "photo post")] * (len(P) > n)) or "Nothing"]]
+    if R: b = max(R, key=lambda p: p["views"]); out += [["Middle reel", num(c["est"]) + " views"], ["Best reel", f"{num(b['views'])} views" + (f" on {_d(b['day'])}" if b["day"] else "")]]
+    if R and c["followers"]: out.append(["Middle reel against followers", pct(c["est"] / c["followers"]) if c["est"] < 3 * c["followers"] else f"{c['est'] / c['followers']:.0f} times"])
+    if own: out.append(["Likes for every 100 views", f"{statistics.median(p['likes'] / p['views'] for p in own) * 100:.1f}"])
+    if com: out.append(["Usual comments", num(statistics.median(com))])
+    return out
+def _d(x): return x.strftime("%d %b").lstrip("0") if x else ""
+def posts(c, names, on=()):
+    g = lambda p, k: num(p[k]) if p[k] is not None else None
+    return [dict(day=_d(p["day"]), kind="Reel" if p["reel"] else "Photo post", joint=not p["own"], on=any(p is q for q in on), views=g(p, "views"), likes=g(p, "likes"), comments=g(p, "comments"), shares=g(p, "shares"), caption=snippet(p["caption"]) if names else None, url=p["url"] if names else None) for p in c["posts"]]
+def everyone(D, names):
+    """All creators in the file, most followed first, with no judgement about fit."""
+    return [dict(id=c["id"], name=f"Creator {c['id']}", followers=num(c["followers"]) if c["followers"] else None, insights=insights(c) if c["followers"] else [], list=posts(c, names), check=c["check"], note=None if c["followers"] else "This profile wasn't available when the file was made.", who=profile(c) if names else None) for c in sorted(D["creators"], key=lambda c: -(c["followers"] or 0))]
 def plan(D, s, names=False):
     B = s["budget"]; T = product_topics(s["topics"]); out, no_reel = [], []; nm = lambda c, k: f"{SHORT.get(k, LABEL.get(k, k).capitalize())} creator {c['id']}"
     for c in D["creators"]:
@@ -102,14 +122,14 @@ def plan(D, s, names=False):
         if not c["est"] or not c["price"]: no_reel.append(nm(c, k)); continue
         R = c["reels"]; v = [p["views"] for p in R]; tr = [p for p in on if p in R]; words = list(dict.fromkeys(w for p in on for w in p["topics"][k]))[:4]
         r = dict(id=c["id"], name=nm(c, k), topic=k, followers=num(c["followers"]), est=c["est"], est_t=num(c["est"]), price=c["price"], price_t=inr(c["price"]), reels=len(R), posts=0, amount=0, per1000=inr(c["price"] / c["est"] * 1000), value=c["est"] / c["price"], check=c["check"],
-            why=f"{n_(len(on), 'post')} this week {'touches' if len(on) == 1 else 'touch'} on {LABEL[k]}, going by {say_join(words)}." + (f" {'That reel' if len(on) == 1 else 'The one reel among them' if len(tr) == 1 else 'The reels among them'} got {say_join(num(p['views']) for p in tr)} views." if tr else ""), notes=[], list=[dict(day=p["day"].strftime("%d %b").lstrip("0") if p["day"] else "", views=num(p["views"]), on=p in on, url=p["url"] if names else None) for p in R])
+            why=f"{n_(len(on), 'post')} this week {'touches' if len(on) == 1 else 'touch'} on {LABEL[k]}, going by {say_join(words)}." + (f" {'That reel' if len(on) == 1 else 'The one reel among them' if len(tr) == 1 else 'The reels among them'} got {say_join(num(p['views']) for p in tr)} views." if tr else ""), notes=[], insights=insights(c), list=posts(c, names, on))
         r["basis"] = f"The middle of their {len(v)} reels, which got {num(min(v))} to {num(max(v))}." if len(v) > 2 else f"Halfway between their two reels, {num(min(v))} and {num(max(v))}." if len(v) == 2 else "Only one reel this week, so this is barely a guess."
         wild = max(v) > 20 * min(v)
         if wild: r["notes"].append(f"Their reels swing from {num(min(v))} to {num(max(v))} views, so the next one could land anywhere.")
         r["wild"] = wild
         if any(p["brand"] for p in on): r["notes"].append("A matching post mentions another account or brand. Ask if they're free to work with you.")
         if T[k] < max(T.values()): r["notes"].append(f"They post about {LABEL[k]}, which is only close to your product.")
-        if names: r["who"] = dict(c["who"], url=f"https://www.instagram.com/{c['who']['handle']}/" if re.fullmatch(r"[\w.]{1,40}", c["who"]["handle"]) else None)
+        if names: r["who"] = profile(c)
         out.append(r)
     left, mega = B, 0
     for r in sorted(out, key=lambda r: (-r["value"], r["id"])):
