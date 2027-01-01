@@ -37,24 +37,41 @@ class Turn(BaseModel):
     history: List[str] = Field([], max_length=8); goal: Optional[str] = Field(None, max_length=600)
 
 LABELS_T = ", ".join(f"{k} ({v})" for k, v in B.TOPIC.items()); LABELS_R = ", ".join(f"{k} ({v})" for k, v in B.RISK.items())
-def sheet(s, p):
-    """Everything the language model may mention, as named slots."""
+COLS = ("name", "price", "typical", "low", "high", "planned", "usual", "followers", "fit", "posts", "amount", "total_views", "cost_per_1000")
+def sheet(s, p, focus=()):
+    """Everything the language model may mention, as named slots. Kept short, because free limits count every word sent."""
     T = p["totals"]; f = dict(budget=F(inr(s["budget"]), "you"), expected=F(num(T["expected_views"]), "model"), total_low=F(num(T["low"]), "model"), total_high=F(num(T["high"]), "model"), spent=F(inr(T["spent"]), "price"), held=F(inr(T["held"]), "price"), unspent=F(inr(T["unspent"]), "calc"), creators=F(T["creators"], "calc"), posts=F(T["posts"], "calc"), cost_per_1000=F(B.cpm(T["spent"], T["expected_views"]), "price"))
-    g, how = cmo.goal_of(s)
-    L = [f"{k} = {v['v']}" for k, v in f.items()] + [f"Business goal: {cmo.label(g)} ({'stated by the manager' if how == 'you' else 'assumed'}). Creators are ranked for it by: {B.STRATEGIES[cmo.strategy(s)]}. We predict views only, never sales, clicks or trust."]   # the manager's own sales figures stay on this server
-    def add(r, where):
-        i = r["id"]; c = B.BY[i]; x = r["per_post"]; g = {"name": F(B.name(i, s["topics"]), "data"), "price": F(inr(r["price_per_post"]), "price"), "typical": F(num(x["mid"]), "model"), "low": F(num(x["low"]), "model"), "high": F(num(x["high"]), "model"), "planned": F(num(x["avg"]), "model"), "usual": F(num(c["usual"]), "data"), "followers": F(num(c["followers"]), "data"), "fit": F(pct(r["fit"]), "data")}
-        if "amount" in r: g["amount"] = F(inr(r["amount"]), "price"); g["total_views"] = F(num(r["expected_views"]), "model"); g["cost_per_1000"] = F(B.cpm(r["amount"], r["expected_views"]), "price")
-        for k, v in g.items(): f[f"{i}_{k}"] = v
-        L.append(f"[{where}] " + "; ".join(f"{i}_{k} = {v['v']}" for k, v in g.items()) + ("; numbers flagged: " + " ".join(z["text"] for z in r["audit"]["flags"]) if r["audit"]["flags"] else ""))
-    for r in p["picks"][:25]: add(r, r["decision"])
-    for r in p["rejected"][:6]: add(r, "left out, " + r["reason"])
-    for k, ch, what in (("one_post_each", {"max_posts": 1}, "if each creator got only one post"), ("spread_wider", {"spread": True}, "if the money were spread wider")):
-        q = B.plan_of({**s, **ch})["totals"]; f[f"{k}_views"] = F(num(q["expected_views"]), "model"); f[f"{k}_creators"] = F(q["creators"], "calc"); L.append(f"{k}_views = {num(q['expected_views'])}, {k}_creators = {q['creators']}: {what}")
-    f["max_posts_each"] = F(p["brief"]["max_posts"], "calc"); f["max_share"] = F(pct(p["brief"]["max_share"]), "calc"); L.append(f"max_posts_each = {p['brief']['max_posts']}, max_share = {pct(p['brief']['max_share'])}: the most any one creator can get. A repeat post wins when it beats the next creator's first post on value, and it's only booked if the first post does well.")
-    for n, x in enumerate(p.get("campaign_tags") or []): f[f"tag{n}"] = F("#" + x["tag"], "model"); f[f"tag{n}_faster"] = F(pct(x["growth"] - 1), "model"); L.append(f"tag{n} = #{x['tag']}, a hashtag every creator is asked for; tag{n}_faster = {pct(x['growth'] - 1)}, how much faster than a typical hashtag it should grow in four weeks. Never say hashtags bring more views: our test found they don't.")
-    L += ["'planned' is what the plan counts on per post; 'typical' is the middle result. Ranges are 80% ranges: about eight in ten past results landed in a range like that. Say it as what happened on past plans, never as a promise about this one. All the data is past TikTok posts and all prices are simulated. Always give total_low and total_high with expected. unspent is money the plan can't use well, so never call it available or left to allocate. Views are counted seven days after posting. Plan date is 13 January 2025."] + [f"Not finished, don't rely on it: {x}" for x in B.META.get("placeholders", [])]
+    g, how = cmo.goal_of(s); rows = []
+    f["max_posts_each"] = F(p["brief"]["max_posts"], "calc"); f["max_share"] = F(pct(p["brief"]["max_share"]), "calc")
+    for k, ch in (("one_post_each", {"max_posts": 1}), ("spread_wider", {"spread": True})): q = B.plan_of({**s, **ch})["totals"]; f[f"{k}_views"] = F(num(q["expected_views"]), "model"); f[f"{k}_creators"] = F(q["creators"], "calc")
+    for n, x in enumerate(p.get("campaign_tags") or []): f[f"tag{n}"] = F("#" + x["tag"], "model"); f[f"tag{n}_faster"] = F(pct(x["growth"] - 1), "model")
+    L = ["slot = value", "; ".join(f"{k} = {v['v']}" for k, v in f.items())]
+    def add(c, where, r=None):
+        i = c["id"]; x = c["pred"]; g = {"name": F(B.name(i, s["topics"]), "data"), "price": F(inr(c["price"]), "price"), "typical": F(num(x["mid"]), "model"), "low": F(num(x["low"]), "model"), "high": F(num(x["high"]), "model"), "planned": F(num(x["avg"]), "model"), "usual": F(num(c["usual"]), "data"), "followers": F(num(c["followers"]), "data"), "fit": F(pct(B.engine_fit(c, s["topics"])), "data")}
+        if r: g.update(posts=F(r["posts"], "calc"), amount=F(inr(r["amount"]), "price"), total_views=F(num(r["expected_views"]), "model"))
+        g["cost_per_1000"] = F(B.cpm(c["price"], x["avg"]), "price"); f.update({f"{i}_{k}": v for k, v in g.items()})
+        rows.append(f"{i} | {where} | " + " | ".join(g[k]["v"] if k in g else "-" for k in COLS) + (" | numbers to check: " + " ".join(z["text"] for z in c["audit"]["flags"]) if c["audit"]["flags"] else ""))
+    for r in p["picks"][:20]: add(B.BY[r["id"]], "in the plan" if r["decision"] != "pilot" else "on trial, one post first", r)
+    out = [r for r in p["rejected"] if r["id"] in focus] + p["rejected"][:3]
+    for r in {r["id"]: r for r in out}.values(): add(B.BY[r["id"]], "left out, " + r["reason"])
+    for i in focus:
+        if i in B.BY and f"{i}_name" not in f: add(B.BY[i], "left out, rarely posts about these topics" if B.engine_fit(B.BY[i], s["topics"]) < p["brief"]["min_fit"] else "left out")
+    L += [f"Creators. A slot is the id, an underscore and the column, such as {rows[0].split(' ')[0] if rows else 'C0001'}_price.", "id | status | " + " | ".join(COLS), *rows]
+    L += [f"Campaign: {' '.join(x for x in (s.get('product'), 'for ' + s['audience'] if s.get('audience') else '') if x) or 'not named'}. Topics: {', '.join(B.TOPIC[t] for t in s['topics']) or 'any'}. Avoiding: {', '.join(B.RISK[r] for r in s['avoid']) or 'nothing'}. Goal: {cmo.label(g)} ({'stated' if how == 'you' else 'assumed'}). Creators are ranked by {B.STRATEGIES[cmo.strategy(s)]}.",   # the manager's own sales figures stay on this server
+        "planned is what the plan counts on per post, typical the middle result, low to high an 80% range: about eight in ten past results landed in a range like it. usual is what the creator got before. Views are counted seven days after posting.",
+        "one_post_each and spread_wider show the plan if each creator got one post, or if the money were spread over more people. max_posts_each and max_share are the most one creator can get. A repeat post is in the plan when it beats the next creator's first post on value, and it's booked only if the first does well. unspent is money the plan can't use well. tag slots are hashtags every creator is asked for, and tag_faster is how much faster than a typical hashtag it should grow in use."]
     return "\n".join(L), f
+QUIET = {"hello", "thanks"}
+TALK = {"ask", "why", "why_not", "cost", "budgets", "duo", "summary", "trust", "risks", "prices", "trends", "audit", "agents", "other", "busy"}   # questions: the planner works out the facts, the model writes the answer
+def own_words(text, acts, notes, found, s, p, hist):
+    """The answer to a question, written for it. Returns None when the prepared wording should stand."""
+    ids = list(dict.fromkeys([i for a in acts for i in (a.get("ids") or []) + [a.get("who")] if i in B.BY] + U.ids_in(text) + [s.get("last")] + [i for i in B.BY if re.search(rf"creator {int(i[1:])}\b", notes)]))
+    sh, facts = sheet(s, p, [i for i in ids if i][:8]); facts = {**facts, **{f"note_{k}": v for k, v in found.items() if isinstance(v, dict) and "v" in v}}
+    notes = re.sub(r"\{\{(\w+)\}\}", r"{{note_\1}}", notes)
+    for k in [k for k in facts if k.endswith("_name")]: notes = re.sub(rf"\b{re.escape(facts[k]['v'])}\b", f"{{{{{k}}}}}", notes)
+    if any(a["type"] in ("other", "busy") for a in acts): notes = ""
+    got = llm.write(text, sh, facts, notes and notes + "\nValues: " + "; ".join(f"note_{k} = {v['v']}" for k, v in found.items() if isinstance(v, dict) and "v" in v), hist)
+    return render(finish(got, p, facts), facts) if got else None
 
 def finish(answer, p, facts):
     """Two things every model-written summary must get right: a total comes with its range, and leftover money with its reason."""
@@ -93,29 +110,35 @@ def turn(t: Turn, req: Request):
         if not g["money"]: return {"ask": "What can you spend in total?", "goal": full[:600]}
         if not B.MIN_BUDGET <= g["money"] <= B.MAX_BUDGET: return {"ask": f"I can plan for anything from {inr(B.MIN_BUDGET)} to {inr(B.MAX_BUDGET)}. What can you spend?", "goal": full[:600]}
         g["topics"] = tp; g["profit"] = U.profit_in(full)[0]; g.update(opening(full)); s = B.new_state(full, g); p = B.plan_of(s); return out(s, p)
-    s = t.state.clean(); p = B.plan_of(s); first = p; acts, answer, facts = None, None, {}
+    s = t.state.clean(); p = B.plan_of(s); first = p; acts, answer, facts = None, None, {}; began = time.monotonic(); by = None
+    hist = "\n".join(h[:400] for h in t.history if not G.private(h)); asked_llm = failed = False
     if t.action: acts = [t.action]
     elif biz := G.read(text, s): acts = biz
     elif own := U.own_numbers(text, s): acts = own
     elif sure := U.sure_reply(text, s): acts = sure
     elif may_use_llm(ip):
-        sh, facts = sheet(s, p); r = llm.reply(text, s, sh, facts, "\n".join(h[:400] for h in t.history if not G.private(h)), LABELS_T, LABELS_R)
+        asked_llm = True; sh, facts = sheet(s, p, [i for i in U.ids_in(text) + [s.get("last")] if i]); r = llm.reply(text, s, sh, facts, hist, LABELS_T, LABELS_R); failed = r is None
         if r:
             acts, answer = r
             if not U.compound(text): acts = U.hold(text, acts)
-            if any(a.get("type") == "ask" for a in acts): answer = None  # the worked-out answer already covers it
     if acts is None:
         acts = U.reply(text, s)
         if llm.ready() and llm.resting() and acts == [{"type": "other"}]: acts = [{"type": "busy"}]
-    say, offers, compare, card = [], [], None, None; s["asking"] = None
+    say, offers, compare, card = [], [], None, None; s["asking"] = None; notes, found = "", {}
     for a in acts[:4]:
         if a.get("type") == "brief" and "write" not in a and may_use_llm(ip): a = {**a, "write": llm.creative}
         if a.get("type") in ("undo", "approve", "history", "memo"): return {"do": a["type"]}
         try: s, tx, f, offers, p = B.act(a, s, p)
         except (KeyError, TypeError, ValueError, AttributeError): s, tx, f, offers, p = B.act({"type": "other"}, s, p)
+        notes = f"{notes} {tx}".strip(); found.update(f)
         compare = f.pop("_compare", None) or compare; card = f.pop("_card", None) or card; say += ([{"t": " "}] if say else []) + render(tx, f)
-    if answer and p is first: say += ([{"t": " "}] if say else []) + render(finish(answer, p, facts), facts)  # after a change its figures would be the old plan's
-    return out(s, p, first, say, offers, compare=compare, card=card)
+    kinds = {a.get("type") for a in acts}; question = not t.action and p is first and kinds <= TALK and not G.private(text) and not any(a.get("about") in QUIET for a in acts)
+    if question and (asked_llm or may_use_llm(ip)):
+        slow = time.monotonic() - began > 3.5; mine = own_words(text, acts, notes, found, s, p, hist) if acts and not failed and not (slow and answer) else None
+        if not mine and answer: mine = render(finish(answer, p, facts), facts)
+        say = mine or say; by = "ai" if mine else None if kinds == {"busy"} else "rules"
+    elif question and llm.ready(): by = "rules"
+    return out(s, p, first, say, offers, compare=compare, card=card, by=by)
 
 @app.post("/api/approve")
 def approve(s: State):
@@ -136,7 +159,7 @@ def outcome(a: Approved):
     if a.approval != B.approval(B.plan_of(s)): return JSONResponse({"error": "not approved"}, 409)
     return B.outcome(s)
 @app.get("/api/health")
-def health(): return {"ok": True, "language_model": llm.model() if llm.ready() else None, "data": B.META["version"], "placeholders": B.META.get("placeholders", [])}
+def health(): return {"ok": True, "language_model": llm.model(), "models": [m for _, m in llm.candidates()], "data": B.META["version"], "placeholders": B.META.get("placeholders", [])}
 @app.get("/", include_in_schema=False)
 def home(): return FileResponse(PUB / "index.html")
 app.mount("/", StaticFiles(directory=PUB), name="public")

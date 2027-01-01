@@ -78,12 +78,20 @@ def own_numbers(text, state):
     return sorted(A, key=lambda a: a["type"] in ("worth", "rate")) or None  # weigh up the plan after any change to it
 def caution(topics): return list(dict.fromkeys(r for k in topics for r in CAUTION.get(k, [])))
 
+VERB = r"(?:notice|know|see|try|buy|learn|hear|use|love|remember|trust|understand|discover|order|download|visit|talk|get|have|be|make|launch|promote|sell|spend|reach|recogni[sz]e)"
+PLACE = re.compile(r"\b(pune|mumbai|bombay|delhi|ncr|noida|gurgaon|gurugram|bangalore|bengaluru|hyderabad|chennai|kolkata|ahmedabad|jaipur|lucknow|indore|nagpur|surat|kochi|chandigarh|bhopal|patna|goa|kerala|punjab|gujarat|maharashtra|karnataka|tamil nadu|rajasthan|bihar|uttar pradesh|west bengal|(?:north|south) india|india|tier[- ]?(?:1|2|3|one|two|three)(?: cities)?)\b", re.I)
+def place_in(t): m = PLACE.search(t or ""); return None if not m else m[1].upper() if m[1].lower() == "ncr" else m[1].lower() if m[1].lower().startswith("tier") else m[1].title()
 def goal(text):
     """First message: what is being launched, for whom, for how much."""
     _, text = profit_in(text); neg = re.search(rf"\b{NO}\b(.*)$", text, re.I); pos = text[:neg.start()] if neg else text
     tp = topics_in(pos); m = re.search(r"launch\w*\s+(?:of\s+)?(?:a|an|our|my|the|new|some)*\s*([\w\- ]{3,40}?)\s+(?:for|to|aimed|and|with|in|at|,|\.)", text, re.I)
     who = re.search(r"\b(?:for|to|reach\w*|aimed at|target\w*)\s+((?!₹|rs|\d|a |our )[a-z][\w\- ]{2,40}?)(?=\s+(?:and|with|who|on|in|we|for|using|budget)\b|[,.;]|$)", text, re.I)
-    return {"type": "goal", "product": m[1].strip() if m else None, "audience": who[1].strip() if who else None, "topics": tp, "avoid": risks_in(neg[1]) if neg else [], "money": money(text)}
+    product, audience = m[1].strip() if m else None, who[1].strip() if who else None
+    if audience and re.match(rf"{VERB}\b", audience, re.I): audience = None
+    w = re.search(rf"\b(?:want|need|get|make|help|like) (?:more |our |the )*([a-z][\w\- ]{{2,40}}?) to {VERB} (?:about |of )?(?:our|my|the|a|an)? ?(?:new |latest )?([a-z][\w\- ]{{2,40}}?)(?=\s+(?:and|with|for|in|on|we|using)\b|[,.;]|$)", text, re.I)
+    if w: audience, product = audience or w[1].strip(), product or w[2].strip()
+    if audience: audience = re.sub(rf"\s+(?:in|from|across|of)\s+{PLACE.pattern}.*$", "", audience, flags=re.I)
+    return {"type": "goal", "product": product, "audience": audience, "topics": tp, "avoid": risks_in(neg[1]) if neg else [], "money": money(text)}
 
 _CR = r"(?:creators?|influencers?|people|persons?|ones?|guys?|accounts?|names?)"
 _SAME = rf"(?:same|one|each|every|single|this|a|per) (?:\w+ )?{_CR}|(?:them|him|her|each|everyone)\b|creators?\b"
@@ -94,13 +102,13 @@ ASK = [("totals", r"how (?:many|much) (?:total )?(?:posts?|videos?|views?|creato
  ("vs_famous", r"(?:compare|better than|versus|vs|against|instead of).{0,30}(?:most.followed|famous|popular|celebrit|big (?:names?|creators?|influencers?))"),
  ("avoided", r"what .{0,12}\b(?:avoid\w*|reject\w*|filter\w*|skip\w*|leave out|left out)\b|who .{0,12}\b(?:avoid\w*|reject\w*|filter\w*|skip\w*|leave out|left out)\b"),
  ("price_how", r"simulated|how .{0,10}(?:price|cost|rate)s?\b.{0,16}(?:decid|calculat|set|made|work|come)|(?:price|rate|cost)s? .{0,8}(?:real|actual|fake)|where .*(?:price|rate)s?\b"),
- ("hello", r"^(?:hi+|hello|hey|hii+|namaste|good (?:morning|evening|afternoon))\b.{0,12}$"), ("thanks", r"^(?:thanks?|thank you|thx|ok(?:ay)?|cool|great|nice|got it|fine|good)\b[\w ,!.]{0,16}$"), ("help", r"what can (?:you|i) (?:do|ask)|who are you|how does this work|^help\b"),
+ ("hello", r"^(?:hi+|hello|hey|hii+|namaste|good (?:morning|evening|afternoon))\b.{0,12}$"), ("thanks", r"^(?:thanks?|thank you|thx|ok(?:ay)?|cool|great|nice|got it|fine|good)\b[\w ,!.]{0,16}$"), ("help", r"what can (?:you|i) (?:do|ask)|who are you\W*$|how does this work|^help\b"),
  ("what_to_post", r"hash ?tags?|what .{0,24}\b(?:post|make|create|say|content|video|script|do in)\b(?! if)|(?:content|video|post) ideas?|script|hash ?tags?|which (?:content|video|topic)s? .*(?:post|make)"),
  ("platform", r"instagram|\binsta\b|reels|youtube|shorts\b|facebook|linkedin|snapchat|other platform"),
  ("names", r"(?:real|actual|their|tell|give|show|know|see|what are).{0,14}\bnames?\b|who are (?:these|they|the)|contact (?:them|these|the|detail)|their (?:profile|handle|number|email)|identity"),
- ("audience", r"who (?:will|would|can) (?:see|watch|view)|(?:not|aren.?t|all|any) (?:from |in )?india\w*|indian (?:creators?|influencers?|audience|people)|(?:audience|viewers?|followers?).{0,20}(?:age|gender|from|city|country|location|india\w*|who)|are (?:they|these|the creators) (?:from )?india\w*|which (?:city|country)|\b(?:boys|girls|male|female|women|men)\b"),
+ ("audience", r"who (?:will|would|can) (?:see|watch|view)|(?:not|aren.?t|all|any) (?:from |in )?india\w*|indian (?:creators?|influencers?|audience|people)|(?:audience|viewers?|followers?).{0,20}(?:age|gender|from|city|country|location|india\w*|who)|are (?:they|these|the creators) (?:from )?india\w*|which (?:city|country)|\b(?:in|from|for|only) (?:pune|mumbai|delhi|bangalore|bengaluru|hyderabad|chennai|kolkata|ahmedabad|jaipur|lucknow|india|tier)\b|\b(?:boys|girls|male|female|women|men)\b"),
  ("sales", r"\bsales?\b|sell more|\brevenue|\bconver(?:t|sion)|will (?:people|they|anyone) buy"),
- ("held", r"on hold|held|holding|on trial|trial|test post|pilot|why .*\bwait"),
+ ("held", r"(?:who|which|whom).{0,24}\b(?:unsure|not sure|less sure|doubt\w*|worr\w+)\b|on hold|held|holding|on trial|trial|test post|pilot|why .*\bwait"),
  ("posts_each", rf"(?:too many|so many|many|more than one|multiple|several|two|three|\b[23]|repeat\w*|again).{{0,12}}\b(?:posts?|videos?|times?|content)\b(?!.*\bmore (?:posts?|videos?) (?:from|for|to)\b)|(?:posts?|videos?).{{0,20}}\b(?:from|by|for|with|to|of) (?:{_SAME})|same {_CR}.{{0,30}}(?:again|repeat|many|post|twice|thrice|multiple)|repeat(?:ing|ed)? (?:the )?same|same {_CR}$"),
  ("many_creators", rf"(?:so|too|that) many {_CR}|why (?!only|just)(?:\w+ )?\d+ {_CR}"), ("few_creators", rf"(?:so|too|very|such|just|only) (?:few|less|little|\d+|a few) {_CR}|(?:few|less|only \d+) {_CR}|why not more {_CR}|not enough {_CR}|(?:why|more) .*(?:more|other) {_CR}\?"),
  ("expensive", r"(?:so|too|very|this|that|much|more|is|are) (?:expensive|costly|pricey|high price|overpriced)|costs? (?:so|too|very|that|this)? ?(?:much|high|more)|costing|charg\w+ (?:so|too)|why .*\b(?:price|cost|rate|expensive|costly)\b"),

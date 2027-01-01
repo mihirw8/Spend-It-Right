@@ -185,6 +185,8 @@ def reading(s):
     x += f", and staying away from {low(join(RISK[r].lower() for r in s['avoid']))}." if s["avoid"] else "."
     m = re.search(PLATFORM, s.get("text") or "", re.I)
     if m: x += f" You mentioned {PLATFORMS[m[0].lower()]}, but I only have TikTok data, so treat this as a TikTok plan."
+    city = U.place_in(s.get("text"))
+    if city: x += f" I can't aim at {city}, because my data doesn't show where viewers live. Ask each creator where theirs are before you book."
     return render(x, dict(b=F(inr(s["budget"]), "you")))
 
 def view(s, plan):
@@ -325,10 +327,11 @@ def act(a, s, plan):
         new = w["forced_plan"]; dv = w["difference"]["expected_views_change"]; out = w["difference"]["removed"]
         avgv = plan["totals"]["expected_views"] / max(1, plan["totals"]["spent"]); f["pl"] = F(f"{avgv * 1000:,.0f}", "calc")
         t = f"{nm(cid)} would bring about {{{{avg}}}} views for {{{{price}}}} a post. That's {{{{vpr}}}} views per thousand rupees, against {{{{pl}}}} across the plan. "
-        if w["fit"] < .15: t += "They also rarely post about your topics. "
+        off = w["fit"] < plan["brief"]["min_fit"]
+        if off: t += "But they rarely post about your topics, so those views would mostly come from people who aren't there for this. "
         f.update(dv=F(num(abs(dv)), "model"), rm=F(count(len(out), "creator"), "calc"))
-        t += ("Adding them means dropping {{rm}}" if out else "I could add them without dropping anyone") + (", and I'd expect {{dv}} fewer views in total. I'd leave them out." if dv < 0 else ", and I'd expect {{dv}} more views in total. It's a fair swap if you like them.")
-        return same(t, f, [dict(label="Put them in anyway" if dv < 0 else "Put them in", action={"type": "include", "ids": [cid]}), dict(label="Leave them out", dismiss=True)])
+        t += ("Adding them means dropping {{rm}}" if out else "I could add them without dropping anyone") + (", and I'd expect {{dv}} fewer views in total. I'd leave them out." if dv < 0 else ", and I'd expect {{dv}} more views in total. " + ("I'd still leave them out, because the match matters more here." if off else "It's a fair swap if you like them."))
+        return same(t, f, [dict(label="Put them in anyway" if dv < 0 or off else "Put them in", action={"type": "include", "ids": [cid]}), dict(label="Leave them out", dismiss=True)])
     if k == "why":
         r = next((r for r in plan["picks"] if r["id"] == a.get("who")), None)
         if not r: return act({"type": "why_not", "who": a.get("who")}, s, plan)
@@ -447,7 +450,7 @@ def act(a, s, plan):
                 if "v" in g: f[f"e{len(f)}"] = g; t += f"{{{{e{len(f) - 1}}}}}"
                 else: t += g["t"]
             t += " "
-        return same(t + "All the test results are at the bottom of the plan.", f)
+        return same(t + "All the test results are in the Risks and proof section. If it still feels risky, I can spread the money over more people." if not s["spread"] else t + "All the test results are in the Risks and proof section.", f, [] if s["spread"] else [dict(label="Spread it wider", action={"type": "spread", "on": True})])
     if k == "risks":
         R = risks(s, plan); f, t = {}, ""
         for i, segs in enumerate(R[:2]):

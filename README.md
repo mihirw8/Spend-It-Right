@@ -94,21 +94,24 @@ Then open http://127.0.0.1:8000. Press Ctrl+C in the terminal to stop it.
 
 To run the tests: `python -m pip install pytest httpx2`, then `python -m pytest tests`.
 ### Language model
-The app works without a key, using the rules in `core/understand.py`. To have a language model read messages and answer open questions, make a free Gemini key at https://aistudio.google.com/apikey, then run `python set_key.py` and paste it. The key goes into `.env`, which Git ignores. Restart the app afterwards.
+The app works without a key, using the rules in `core/understand.py`. To have a language model read messages and write the answers, make a free Groq key at https://console.groq.com/keys, then run `python set_key.py` and paste it. Run it again for a free Gemini key from https://aistudio.google.com/apikey, which then works as the backup. The command tests each model and shows how long it took. Keys go into `.env`, which Git ignores. Restart the app afterwards.
+
+For a question, the planner first works out the facts, including a real re-plan where one helps. The model then writes an answer to that exact question, using the plan, those facts and the last few messages. Plain orders such as "cut the budget to ₹6 lakh" are carried out by rules, so they don't wait. Every model with a key is used, fastest first. If one hasn't answered in 2.5 seconds, the next one is asked too, and a full or broken model rests by itself. If none answers in 10 seconds, the planner's own wording is shown, and the page says so.
 
 **Trying your own recent creators.** When you run `python app.py`, the start page also links to a local-only page at http://127.0.0.1:8000/recent/. Choose a spreadsheet of recent Instagram posts there and describe a product. It uses the middle of each creator's own reels as a rough estimate, not the trained model. Names and links show there; tick "Hide names for recording" before a demo. The file stays in `local_data/`, which Git ignores, nothing from it goes to a language model, and the hosted app doesn't include this page.
 
 | Setting | Meaning |
 |---|---|
-| `GEMINI_API_KEY` | Google Gemini. Default model `gemini-3.5-flash-lite` |
+| `GROQ_API_KEY` | Groq. Uses `openai/gpt-oss-120b`, then `qwen/qwen3.8-27b`, then `openai/gpt-oss-20b` |
+| `GEMINI_API_KEY` | Google Gemini. Uses `gemini-3.5-flash-lite`, then `gemini-3.1-flash-lite` |
 | `ANTHROPIC_API_KEY` | Claude. Default model `claude-opus-5-6`, which needs 30-day data retention |
-| `LLM_PROVIDER` | `gemini` or `claude`, when both keys are set |
-| `LLM_MODEL` | Another model from the same provider |
+| `LLM_PROVIDER` | `groq`, `gemini` or `claude`, to try that one first |
+| `LLM_MODEL` | Another model to try first, from the first provider |
 
-On Gemini's free tier, Google may use what you type to improve its products and people may read it, so don't enter confidential campaigns. The free limits are small. When they run out, the rules take over and the terminal says so. Google's terms don't allow the free tier for apps offered to users in the EEA, UK or Switzerland.
+On Gemini's free tier, Google may use what you type to improve its products and people may read it, so don't enter confidential campaigns. Free limits are small and change often. On 1 January 2027 Groq's page listed 10 requests a minute, 100 a day and 8,000 tokens a minute for each model. The terminal says which model answered and why any was skipped. Google's terms don't allow the free tier for apps offered to users in the EEA, UK or Switzerland.
 
 ## Deploy
-Import the repository in Vercel and add the key under Environment Variables. `app.py` is the entry point and `public/` is served as static files. The service limits each address to 60 language model calls an hour, counted per running instance. With a paid key, also set a spend limit with the provider, because the link is public.
+Import the repository in Vercel and add `GROQ_API_KEY` and `GEMINI_API_KEY` under Environment Variables. `app.py` is the entry point and `public/` is served as static files. The service limits each address to 60 messages with a language model an hour, counted per running instance. With a paid key, also set a spend limit with the provider, because the link is public.
 
 ## How the code fits together
 ```
@@ -117,7 +120,7 @@ manager's words -> understand (language model, or rules) -> actions -> planner (
 | File | Job |
 |---|---|
 | `app.py` | Web service. Stateless: the browser sends the plan's settings with each message |
-| `core/llm.py` | The language model turns words into actions and answers open questions |
+| `core/llm.py` | The language model turns words into actions and writes the answers |
 | `core/understand.py` | The same job with rules, used when there is no key or the model fails |
 | `core/brain.py` | Applies actions, calls the planner, explains what changed, picks the one question worth asking |
 | `core/say.py` | Every figure is a slot filled by code and tagged with its source |
@@ -128,7 +131,7 @@ manager's words -> understand (language model, or rules) -> actions -> planner (
 | `public/` | The page: plain HTML, CSS and JavaScript, no build step |
 
 ## Rules the code enforces
-- **The language model cannot invent a figure.** An answer containing a digit, rupee sign, percentage or number word outside a slot is rejected, retried once, then dropped.
+- **The language model cannot invent a figure.** An answer containing a digit, rupee sign, percentage or number word outside a slot is rejected, retried once, then dropped. A typed figure is accepted only when it exactly matches one in the plan, and it's shown with that figure's source. Lines that promise a result, predict sales, accuse a creator or credit hashtags with views are rejected too.
 - **A budget must be the manager's own words.** The model quotes the amount; code checks the quote is in the message and does the arithmetic.
 - **Sales are never predicted.** "Will it pay for itself?" and the most a creator is worth paying use only the profit and order rate the manager gives. Until then the app asks, and shows neither.
 - **One question at most.** The app re-plans under each answer and asks only if at least a quarter of the budget would move.

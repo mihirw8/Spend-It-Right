@@ -52,10 +52,10 @@ def test_bad_actions_do_not_break(act): a = start(); assert C.post("/api/turn", 
 def test_no_handles_or_captions():
     assert not re.search(r"@|tiktok\.com|video_id|caption", C.post("/api/turn", json={"text": GOAL}).text)
 @pytest.fixture(autouse=True)
-def rested(monkeypatch): monkeypatch.setattr(llm, "_rest_until", 0.0)
+def rested(monkeypatch): monkeypatch.setattr(llm, "_rest", {}); [monkeypatch.delenv(k, raising=False) for k in [*llm.KEYS.values(), "LLM_PROVIDER", "LLM_MODEL"]]
 # language model path, with a stand-in client
 def fake(monkeypatch, *replies):
-    it = iter(replies); monkeypatch.setattr(llm, "ready", lambda: True); monkeypatch.setattr(llm, "_ask", lambda *a: (_ for _ in ()).throw(x) if isinstance(x := next(it), Exception) else x)
+    it = iter(replies); monkeypatch.setattr(llm, "candidates", lambda: [("x", "one")]); monkeypatch.setattr(llm, "_ask", lambda *a: (_ for _ in ()).throw(x) if isinstance(x := next(it), Exception) else x)
 def A(**k): return llm.Action(**{**dict(type="keep", about=None, posts=None, money_quote=None, money_change=None, creators=[], topics_mode=None, topics=[], risks=[]), **k})
 def test_model_cannot_invent_figures(monkeypatch):
     a = start(); fake(monkeypatch, llm.Reply(actions=[], answer="Expect 5 million views."), llm.Reply(actions=[], answer="Expect {{expected}} views."))
@@ -121,13 +121,13 @@ def test_trend_scout_shapes_the_ask_but_never_promises_views():
     a = start(); r = a["view"]["rows"]; assert all(x["tags"] for x in r) and "#beautyhacks" in r[0]["tags"]; seen = " ".join(say.plain(g["text"]) for x in r for g in x["agents"])
     assert "likely to rise" not in seen and "didn't add views" in seen; assert "chose rising hashtags for" in text(tell(a, "What did each agent change?")); assert "#beautyhacks" in text(tell(a, "Is skincare trending?"))
 def test_plain_requests_never_wait_for_the_model(monkeypatch):
-    monkeypatch.setattr(llm, "ready", lambda: True); monkeypatch.setattr(llm, "_ask", lambda *a: pytest.fail("asked the model"))
+    monkeypatch.setattr(llm, "candidates", lambda: [("x", "one")]); monkeypatch.setattr(llm, "ask", lambda *a: pytest.fail("asked the model"))
     for g in U.EXAMPLES: assert C.post("/api/turn", json={"text": g}).json()["view"]["rows"]
     a = start()
-    for q in ("Cut the budget to ₹6,00,000", "Why not the most followed one?", "Compare budgets", "Will it pay for itself?", "₹150", "What could go wrong?", "Make it safer", "What did each agent change?", "How sure are you?", "drop creator 903", "only gaming creators"): a = tell(a, q); assert "can't answer that" not in text(a), q
+    for q in ("Cut the budget to ₹6,00,000", "Will it pay for itself?", "₹150", "Make it safer", "drop creator 903", "only gaming creators"): a = tell(a, q); assert "can't answer that" not in text(a), q
 def test_slow_model_is_cut_off_then_rested(monkeypatch):
     import time
-    a = start(); n = []; monkeypatch.setattr(llm, "ready", lambda: True); monkeypatch.setattr(llm, "LIMIT", .2); monkeypatch.setattr(llm, "_ask", lambda *x: n.append(1) or time.sleep(1))
+    a = start(); n = []; monkeypatch.setattr(llm, "candidates", lambda: [("x", "one")]); monkeypatch.setattr(llm, "LIMIT", .2); monkeypatch.setattr(llm, "_ask", lambda *x: n.append(1) or time.sleep(.5))
     t = time.time(); assert "Spend ₹" in text(tell(a, "Explain this plan to my boss in two lines")) and time.time() - t < .9
     assert "isn't answering" in text(tell(a, "Could a festival tie-in help us here?")) and len(n) == 1
 def test_unsure_goals_still_go_to_the_model(monkeypatch):
@@ -168,7 +168,7 @@ def test_should_and_what_if_look_ahead_without_changing():
     for q in ("what if i give only 5 lakh", "should i remove creator 903", "should i spread it more", "what if i remove 903"): r = tell(a, q); assert {k: v for k, v in r["state"].items() if k != "last"} == {k: v for k, v in a["state"].items() if k != "last"}, q
 def test_model_sends_questions_to_worked_answers(monkeypatch):
     a = start(); q = "honestly I am looking at this list and it feels like the very same faces keep coming up over and over"; assert U.sure_reply(q, a["state"]) is None
-    fake(monkeypatch, llm.Reply(actions=[A(type="question", about="posts_each")], answer="They are good.")); t = text(tell(a, q)); assert "second post" in t and "They are good" not in t
+    fake(monkeypatch, llm.Reply(actions=[A(type="question", about="posts_each")], answer="They are good."), llm.Written(answer="Because they earn it. One each would give {{note_wv}} views.")); r = tell(a, q); assert text(r).startswith("Because they earn it") and r["by"] == "ai" and r["offers"][0]["label"] == "One post each"
     fake(monkeypatch, llm.Reply(actions=[A(type="exclude", creators=["C0903"])], answer=None)); assert not tell(a, "should I really be dropping that beauty person 903 from my list or is it better to hold on")["state"]["exclude"]
 def test_bare_numbers_are_creators_only_when_they_can_be():
     assert U.ids_in("why not 1274") == ["C1274"] and not U.ids_in("make the budget 950") and not U.ids_in("i make 250 profit per order") and not U.ids_in("why you left 3000")
@@ -199,3 +199,41 @@ def test_price_limit_beats_a_request_to_add_someone():
     r = C.post("/api/turn", json={"text": "x", "state": r["state"], "action": r["offers"][0]["action"]}).json(); assert r["state"]["max_price"] is None
 def test_auditor_is_not_credited_for_avoid_rules():
     a = start(); r = C.post("/api/turn", json={"text": "x", "state": a["state"], "action": {"type": "evidence", "agent": "auditor"}}).json(); assert "avoid rules always apply" in say.plain(dict(r["card"]["rows"])["Changed"])
+
+# ---------- answers written for the question, from any of several models ----------
+def models(monkeypatch, **how):
+    """Stand-in models by name. Each is a reply, an error, or a function."""
+    seen = []; monkeypatch.setattr(llm, "candidates", lambda: [("x", k) for k in how])
+    def run(system, content, shape, who): seen.append((who[1], content)); h = how[who[1]]; h = h(shape) if callable(h) else h; return (_ for _ in ()).throw(h) if isinstance(h, Exception) else h
+    monkeypatch.setattr(llm, "_ask", run); return seen
+W = lambda t: llm.Written(answer=t)
+def test_known_questions_are_answered_in_the_models_own_words(monkeypatch):
+    a = start(); seen = models(monkeypatch, one=W("Because {{C1341_name}} is worth repeating. One post each would bring {{note_wv}} views."))
+    r = tell(a, "why too many posts from same creator"); assert text(r).startswith("Because Daily life creator 1341 is worth repeating") and r["by"] == "ai" and r["offers"] and len(seen) == 1
+    assert "note_wv = " in seen[0][1] and "too many posts" in seen[0][1] and r["state"]["budget"] == a["state"]["budget"]
+def test_a_full_model_hands_over_at_once_and_rests_alone(monkeypatch):
+    a = start(); seen = models(monkeypatch, one=llm.Full(60), two=W("From the second model."))
+    assert text(tell(a, "why so few creators")) == "From the second model." and text(tell(a, "why are views so low")) == "From the second model." and [n for n, _ in seen] == ["one", "two", "two"]
+def test_a_slow_model_is_overtaken(monkeypatch):
+    import time
+    a = start(); monkeypatch.setattr(llm, "HEDGE", .1); models(monkeypatch, one=lambda s: time.sleep(1) or W("Late."), two=W("Quick.")); t = time.time(); assert text(tell(a, "why so few creators")) == "Quick." and time.time() - t < .9
+def test_no_model_means_the_planners_own_answer_and_says_so(monkeypatch):
+    a = start(); models(monkeypatch, one=RuntimeError("down")); r = tell(a, "why too many posts from same creator"); assert "second post" in text(r) and r["by"] == "rules" and tell(start(), "cut the budget to 6 lakh")["by"] is None
+def test_written_answers_are_checked_line_by_line():
+    f = {"expected": say.F("1.8M", "model"), "C0903_name": say.F("Beauty creator 903", "data")}
+    assert llm.safe("Expect **1.8M** views from beauty creator 903.", f)[0] == "Expect {{expected}} views from {{C0903_name}}." and llm.safe("Yes. That is 42% better.", f)[0] == "Yes."
+    for bad in ("Expect 5 million views.", "Their followers are fake.", "Hashtags will bring you more views.", "I guarantee {expected} views.", "You will get more sales."): assert llm.safe(bad, f)[0] is None, bad
+    for good in ("I can't guarantee {{expected}} views.", "Hashtags don't bring more views.", "I can't say whether they are fake."): assert llm.safe(good, f)[0] == good
+def test_private_figures_never_reach_a_model(monkeypatch):
+    a = start(); seen = models(monkeypatch, one=W("Fine.")); b = tell(a, "we make ₹237 profit per order and get 0.413 orders per 1,000 views"); b = tell(b, "will it pay for itself?")
+    r = C.post("/api/turn", json={"text": "why so few creators", "state": b["state"], "history": ["Manager: we make ₹237 profit per order"]}).json(); assert text(r) == "Fine." and seen and "237" not in seen[-1][1] and "0.413" not in str(seen)
+def test_groq_request_and_reply(monkeypatch):
+    import io, json
+    a = start(); monkeypatch.setenv("GROQ_API_KEY", "k"); monkeypatch.setenv("GEMINI_API_KEY", "g"); sent = {}; assert [p for p, _ in llm.candidates()] == ["groq"] * 3 + ["gemini"] * 2
+    def urlopen(req, timeout): sent.update(json.loads(req.data), url=req.full_url); return io.BytesIO(json.dumps({"choices": [{"finish_reason": "stop", "message": {"content": json.dumps({"actions": [], "answer": "Yes, {{expected}} views."})}}]}).encode())
+    monkeypatch.setattr(llm.urllib.request, "urlopen", urlopen); assert text(tell(a, "Could a festival tie-in help us here?")).startswith("Yes, ") and "groq.com" in sent["url"]
+    def strict(x): assert not isinstance(x, dict) or "properties" not in x or x["additionalProperties"] is False and set(x["required"]) == set(x["properties"]); [strict(y) for y in (x.values() if isinstance(x, dict) else x if isinstance(x, list) else [])]
+    sc = sent["response_format"]["json_schema"]["schema"]; strict(sc); assert not re.search(r"\$ref|\$defs|anyOf", json.dumps(sc)); assert len(json.dumps(sent)) < 20000
+def test_first_messages_keep_the_people_and_own_up_about_places():
+    g = U.goal("I want college students to notice our new sunscreen, 10 lakh"); assert g["audience"] == "college students" and g["product"] == "sunscreen"
+    r = C.post("/api/turn", json={"text": "sunscreen for college students in Pune, 10 lakh"}).json(); assert "can't aim at Pune" in say.plain(r["view"]["reading"])

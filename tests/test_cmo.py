@@ -74,7 +74,7 @@ def test_T09_model_wording_is_checked(monkeypatch):
     fake(monkeypatch, good, good.model_copy(update={"message": "It is clinically proven to cure acne for every student."}), good.model_copy(update={"message": "Get 50 percent off when you buy it today, friends."}), RuntimeError("down"))
     r = tell(a, "write a brief for creator 903"); assert cards(r)["Opening"] == good.opening and "language model" in r["card"]["note"]
     for _ in range(2): assert "our own suggestions" in tell(a, "write a brief for creator 903")["card"]["note"]
-    monkeypatch.setattr(llm, "_rest_until", 0.0); assert cards(tell(a, "write a brief for creator 903"))["Message"]
+    monkeypatch.setattr(llm, "_rest", {}); assert cards(tell(a, "write a brief for creator 903"))["Message"]
 def test_T10_reported_results_only_recommend():
     a = start(); low = tell(a, "creator 903 got 5k views"); high = tell(a, "creator 903 got 200k views"); assert "stop there" in text(low) and "go ahead" in text(high) and "haven't changed the plan" in text(low)
     assert ids(low) == ids(a) and B.approval(B.plan_of(low["state"])) == B.approval(B.plan_of(a["state"])); assert "mark" in text(tell(a, "creator 3 got 5k views")); assert "trial" not in text(high)
@@ -94,10 +94,10 @@ def test_T12_memo_matches_the_plan_and_its_approval():
 def test_T14_two_changes_in_one_message():
     r = tell(start(), "make the budget 6 lakh and focus on steady views"); assert r["state"]["budget"] == 6e5 and r["state"]["goal"] == "reliable_visibility"
 def test_T16_private_figures_never_reach_the_model(monkeypatch):
-    seen = []; monkeypatch.setattr(llm, "ready", lambda: True); monkeypatch.setattr(llm, "_ask", lambda s, c, shape: seen.append(s + c) or (_ for _ in ()).throw(RuntimeError()))
+    seen = []; monkeypatch.setattr(llm, "_rest", {}); monkeypatch.setattr(llm, "candidates", lambda: [("x", "one")]); monkeypatch.setattr(llm, "_ask", lambda s, c, shape, who: seen.append(s + c) or (_ for _ in ()).throw(RuntimeError()))
     a = tell(tell(start(), "we make ₹237 per order"), "our average order is ₹811"); assert not seen
     tell(a, "Could a festival tie-in help us here, or is it a distraction?", history=["Manager: we make ₹237 per order", "You: At ₹237 profit an order"]); assert seen and "237" not in seen[0] and "811" not in seen[0]
-    monkeypatch.setattr(llm, "_rest_until", 0.0); C.post("/api/turn", json={"text": "An office chair for students, ₹10 lakh. Last time we got 90k views, 411 clicks and 7 orders. We want ₹6 lakh in sales"}); assert "411" not in seen[-1] and "6 lakh" not in seen[-1]
+    monkeypatch.setattr(llm, "_rest", {}); C.post("/api/turn", json={"text": "An office chair for students, ₹10 lakh. Last time we got 90k views, 411 clicks and 7 orders. We want ₹6 lakh in sales"}); assert "411" not in seen[-1] and "6 lakh" not in seen[-1]
 def test_T13_every_figure_has_a_source_in_new_answers():
     a = start()
     for q in ("I want sales", "I want steady views", "trust matters most", "100k views, 500 clicks, 5 orders", "what is each post for", "write a brief for creator 903", "what can we test first"):

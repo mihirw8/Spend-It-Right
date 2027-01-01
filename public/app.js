@@ -152,7 +152,7 @@ function chips() {
 }
 function reply(wait) {
   const L = $("#log"), n = talk.length - 1;
-  L.innerHTML = talk.length ? talk.map((t, k) => `<div class="turn${k === n ? " last" : ""}${t.shut ? " shut" : ""}"><p class="you">${esc(t.you)}</p>${k === n ? '<button type="button" class="x" aria-label="Close this answer">×</button>' : ""}<div class="me">${wait && k === n ? '<span class="dots">Looking at the plan</span>' : say(t.me)}${t.compare ? compare(t.compare) : ""}${card(t.card)}</div>${!wait && k === n && t.offers?.length ? `<div class="go">${t.offers.map((o, i) => `<button type="button" data-offer="${i}">${esc(o.label)}</button>`).join("")}</div>` : ""}</div>`).join("") : '<div class="hello"><h2>Question this plan</h2><p>Ask why someone is in or out, change the money, or tell me what worries you. The plan updates as we talk.</p></div>';
+  L.innerHTML = talk.length ? talk.map((t, k) => `<div class="turn${k === n ? " last" : ""}${t.shut ? " shut" : ""}"><p class="you">${esc(t.you)}</p>${k === n ? '<button type="button" class="x" aria-label="Close this answer">×</button>' : ""}<div class="me">${wait && k === n ? '<span class="dots">Looking at the plan</span>' : say(t.me)}${t.compare ? compare(t.compare) : ""}${card(t.card)}${t.by === "rules" ? '<p class="aside">The AI writer was busy, so this is the planner\'s own wording.</p>' : ""}</div>${!wait && k === n && t.offers?.length ? `<div class="go">${t.offers.map((o, i) => `<button type="button" data-offer="${i}">${esc(o.label)}</button>`).join("")}</div>` : ""}</div>`).join("") : '<div class="hello"><h2>Question this plan</h2><p>Ask why someone is in or out, change the money, or tell me what worries you. The plan updates as we talk.</p></div>';
   const last = L.lastElementChild; if (wide.matches) L.scrollTop = last.offsetTop - 16; else last.scrollTop = 0;
 }
 const wide = matchMedia("(min-width:1080px)");
@@ -169,7 +169,7 @@ async function send(text, action) {
     else {
       const moved = JSON.stringify({ ...r.state, last: 0, asked: 0, asking: 0 }) !== JSON.stringify({ ...cur.state, last: 0, asked: 0, asking: 0 });
       const why = moved ? text : cur.why; if (moved) past.push({ state: cur.state, view: cur.view, why: cur.why }); else r.changes = null;
-      Object.assign(talk.at(-1), { me: r.reply, offers: r.offers, compare: r.compare, card: r.card, plan: planKey(r.view) }); const y = scrollY, was = cur.state, from = tab, typed = action?.type === "figures"; cur = { state: r.state, view: r.view, changes: r.changes, why };
+      Object.assign(talk.at(-1), { me: r.reply, offers: r.offers, compare: r.compare, card: r.card, by: r.by, plan: planKey(r.view) }); const y = scrollY, was = cur.state, from = tab, typed = action?.type === "figures"; cur = { state: r.state, view: r.view, changes: r.changes, why };
       // open the section an answer belongs to, so its figures are on screen
       if (r.card?.kind === "brief") { tab = "memo"; if (!wide.matches) talk.at(-1).shut = true; } else if (MINEKEYS.some(k => JSON.stringify(was[k] ?? null) !== JSON.stringify(r.state[k] ?? null)) && action?.type !== "forget") tab = "business"; else if (["added", "removed", "changed"].some(k => r.changes?.[k]?.length) && !/overview|creators|business/.test(tab)) tab = "overview";
       if (typed && moved) { delete draft[action.group]; if (!wide.matches) talk.at(-1).shut = true; }
