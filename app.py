@@ -1,5 +1,5 @@
 """Web service. Stateless: the browser sends the plan's settings with each message, so any instance can answer."""
-import time, pathlib, collections
+import re, time, pathlib, collections
 from typing import Any, Dict, List, Optional
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
@@ -44,8 +44,19 @@ def sheet(s, p):
     for r in p["picks"][:25]: add(r, r["decision"])
     for r in p["rejected"][:6]: add(r, "left out, " + r["reason"])
     for t in s["topics"]: f[f"trend_{t}"] = F(pct(abs(B.TREND[t]["growth"] - 1)), B._trend_src()); L.append(f"trend_{t} = {pct(abs(B.TREND[t]['growth'] - 1))} {'rise' if B.TREND[t]['growth'] >= 1 else 'fall'} forecast over the next four weeks for {B.TOPIC[t]}")
-    L += ["'planned' is what the plan counts on per post; 'typical' is the middle result. Ranges are 80% ranges. Views are counted seven days after posting. Plan date is 13 January 2025."] + [f"Not finished, don't rely on it: {x}" for x in B.META.get("placeholders", [])]
+    L += ["'planned' is what the plan counts on per post; 'typical' is the middle result. Ranges are 80% ranges. Always give total_low and total_high with expected. unspent is money the plan can't use well, so never call it available or left to allocate. Views are counted seven days after posting. Plan date is 13 January 2025."] + [f"Not finished, don't rely on it: {x}" for x in B.META.get("placeholders", [])]
     return "\n".join(L), f
+
+def finish(answer, p, facts):
+    """Two things every model-written summary must get right: a total comes with its range, and leftover money with its reason."""
+    T = p["totals"]; parts = re.split(r"(?<=[.!?])\s+", answer.strip()); left = any("{{unspent}}" in x for x in parts)
+    if left:
+        parts = [x for x in parts if "{{unspent}}" not in x or "{{spent}}" in x]; facts["cheapest"] = F(inr(B.CHEAPEST), "price")
+        if T["held"] and not any("{{held}}" in x for x in parts): parts.append("{{held}} is on hold until the trial post reports.")
+        parts.append("The {{unspent}} left over can't buy another post, because the cheapest one costs {{cheapest}}." if T["unspent"] < B.CHEAPEST else "I'd keep the other {{unspent}} unspent, because no other post is worth its price within your limits.")
+    text = " ".join(parts)
+    if "{{expected}}" in text and not ("{{total_low}}" in text and "{{total_high}}" in text): text += " The real total should land between {{total_low}} and {{total_high}} eight times in ten."
+    return text
 
 def out(s, p, old=None, say=None, offers=(), **k):
     return dict(state=s, view=B.view(s, p), changes=B.changes(old, p, s) if old and old is not p else None, reply=say, offers=list(offers), **k)
@@ -74,7 +85,7 @@ def turn(t: Turn, req: Request):
         try: s, tx, f, offers, p = B.act(a, s, p)
         except (KeyError, TypeError, ValueError, AttributeError): s, tx, f, offers, p = B.act({"type": "other"}, s, p)
         say += ([{"t": " "}] if say else []) + render(tx, f)
-    if answer: say += ([{"t": " "}] if say else []) + render(answer, facts)
+    if answer and p is first: say += ([{"t": " "}] if say else []) + render(finish(answer, p, facts), facts)  # after a change its figures would be the old plan's
     return out(s, p, first, say, offers)
 
 @app.post("/api/outcome")

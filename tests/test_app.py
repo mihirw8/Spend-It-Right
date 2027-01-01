@@ -56,7 +56,7 @@ def fake(monkeypatch, *replies):
 def A(**k): return llm.Action(**{**dict(type="keep", money_quote=None, money_change=None, creators=[], topics_mode=None, topics=[], risks=[]), **k})
 def test_model_cannot_invent_figures(monkeypatch):
     a = start(); fake(monkeypatch, llm.Reply(actions=[], answer="Expect 5 million views."), llm.Reply(actions=[], answer="Expect {{expected}} views."))
-    assert text(tell(a, "Give me one line for my boss")) == f"Expect {fmt.num(a['view']['expected'])} views."
+    assert text(tell(a, "Give me one line for my boss")).startswith(f"Expect {fmt.num(a['view']['expected'])} views.")
 def test_model_twice_wrong_falls_back(monkeypatch):
     a = start(); bad = llm.Reply(actions=[], answer="About ₹5 each."); fake(monkeypatch, bad, bad); assert "₹5" not in text(tell(a, "give me a line"))
 def test_model_amount_must_be_typed_by_manager(monkeypatch):
@@ -91,3 +91,11 @@ def test_demo_brief_has_a_settled_disagreement_and_an_honest_replay():
 def test_later_results_never_reach_planning(monkeypatch):
     monkeypatch.setattr(B, "outcomes", lambda: (_ for _ in ()).throw(AssertionError("read before approval"))); a = start()
     for q in ("cut to 5 lakh", "why not the biggest one?", "how sure are you?"): tell(a, q)
+def test_summaries_give_the_range_and_explain_leftover_money(monkeypatch):
+    a = tell(start(), "Make the budget ₹7,00,000"); p = B.plan_of(a["state"]); T = p["totals"]; lo, hi = fmt.num(T["low"]), fmt.num(T["high"])
+    ans = "The plan spends {{spent}} out of {{budget}}. We expect {{expected}} total views. There is still {{unspent}} left to allocate."
+    fake(monkeypatch, llm.Reply(actions=[], answer=ans), llm.Reply(actions=[], answer="Expect {{expected}} views, from {{total_low}} to {{total_high}}."))
+    r = text(tell(a, "Explain this plan to my boss in two lines")); print(r); assert lo in r and hi in r and "allocate" not in r and fmt.inr(T["unspent"]) in r
+    assert text(tell(a, "Shorter please")).count(lo) == 1
+    from app import finish
+    for left, says in ((4000, "can't buy another post"), (90000, "no other post is worth its price")): assert says in finish("{{unspent}} is free.", {"totals": {**T, "unspent": left}}, {})
