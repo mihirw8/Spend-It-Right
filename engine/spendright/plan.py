@@ -1,9 +1,9 @@
 """Planner: turns creator predictions + a structured brief into a spending plan.
 Standard library only. Every number returned comes from the data file or from arithmetic on it.
 Prices are SIMULATED. Public functions: load, make_plan, why_not, compare."""
-import json, math, random, copy
-DEFAULT_BRIEF={'budget':1_000_000,'topics':{},'avoid':[],'min_creators':4,'max_mega':2,'max_posts':2,'max_share':0.35,
-  'min_fit':0.15,'include':[],'exclude':[],'max_price':None,'agents':{'trend':True,'intel':True,'auditor':True}}
+import json, math, copy
+DEFAULT_BRIEF={'budget':1_000_000,'topics':{},'avoid':[],'min_creators':4,'max_mega':2,'max_posts':3,'max_share':0.35,
+  'min_fit':0.15,'include':[],'exclude':[],'max_price':None,'min_value':0.7,'agents':{'trend':True,'intel':True,'auditor':True}}
 MEGA_PRICE=300_000
 def load(path):
     with open(path) as f: return json.load(f)
@@ -16,6 +16,10 @@ def fit(c,topics):
     if not topics: return 1.0
     m=max(topics.values()) or 1
     return min(1.0,sum(w/m*c['topics'].get(t,0) for t,w in topics.items()))
+def post_topic(c,topics,tr):
+    """Which of the brief's topics this creator should post about: their own record on it times its forecast growth."""
+    o=[(c['topic_record'].get(t,{'times':1})['times']*(tr[t]['growth'] if tr else 1)**.5*(.5+.5*w),t) for t,w in topics.items() if c['topics'].get(t,0)>0]
+    return max(o)[1] if o else None
 def _trend(c,topics,trends):
     ts={t:c['topics'].get(t,0)*w for t,w in (topics or dict.fromkeys(c['topics'],1)).items() if t in trends}
     s=sum(ts.values())
@@ -32,7 +36,7 @@ def evaluate(data,brief):
         status='excluded' if bad or c['id'] in brief['exclude'] else 'off_brief' if f<brief['min_fit'] and c['id'] not in brief['include'] else 'pilot' if au['status']=='check' else 'ok'
         if brief['max_price'] and c['price']>brief['max_price'] and status!='excluded' and c['id'] not in brief['include']: status='over_price'
         v=base*tm*am
-        out.append({'c':c,'fit':f,'growth':g,'trend_mult':tm,'audit_mult':am,'value':v,'ratio':v/c['price'],'status':status,'risk_hits':bad,'audit':au})
+        out.append({'c':c,'topic':post_topic(c,brief['topics'],tr if ag['trend'] else None),'fit':f,'growth':g,'trend_mult':tm,'audit_mult':am,'value':v,'ratio':v/c['price'],'status':status,'risk_hits':bad,'audit':au})
     return out
 def _allocate(ev,b):
     left=b['budget']; cap=b['max_share']*b['budget']; picks=[]; mega=0; held=0
@@ -40,40 +44,30 @@ def _allocate(ev,b):
     for e in order:
         p=e['c']['price']; big=p>=MEGA_PRICE
         if big and mega>=b['max_mega']: e['lost']='mega_limit'; continue
-        n=0
-        while n<b['max_posts'] and (n+1)*p<=cap and p<=left and (n+1)*p+held*0<=b['budget']: n+=1; left-=p
+        if e['ratio']<b['min_value'] and e['c']['id'] not in b['include']: e['lost']='low_value'; continue
+        # disagreement rule: suspicious numbers -> one pilot post now, money for a second post held until the checkpoint
+        n=0; top=min(2,b['max_posts']) if e['status']=='pilot' else b['max_posts']
+        while n<top and (n+1)*p<=cap and p<=left: n+=1; left-=p
         if not n: e['lost']='share_limit' if p>cap else 'budget'; continue
         if big: mega+=1
-        # disagreement rule: suspicious numbers -> one pilot post, the second post's money is held until the checkpoint
         h=(n-1)*p if e['status']=='pilot' else 0
         picks.append({'e':e,'posts':1 if e['status']=='pilot' else n,'held':h}); held+=h
     return picks,left
-def _simulate(picks,n=2000,seed=7):
-    r=random.Random(seed); S=[0.0]*n
-    for k in picks:
-        p=k['e']['c']['pred']; lo=max(1e-9,math.log1p(p['mid'])-math.log1p(p['low']))/1.2816; hi=max(1e-9,math.log1p(p['high'])-math.log1p(p['mid']))/1.2816; d=[]
-        for _ in range(n):
-            s=r.gauss(0,1); t=0
-            for _ in range(k['posts']): z=.6*s+.8*r.gauss(0,1); t+=(p['mid']+1)*math.exp(min(z*(hi if z>0 else lo),8))-1
-            d.append(t)
-        m=sum(d)/n; f=p['avg']*k['posts']/m if m>0 else 1
-        for i in range(n): S[i]+=d[i]*f
-    S.sort(); return S
 def make_plan(data,brief,_light=False):
     b=_brief(brief); ev=evaluate(data,b); picks,left=_allocate(ev,b); rows=[]
     for k in picks:
         e,c=k['e'],k['e']['c']; p=c['pred']
         rows.append({'id':c['id'],'decision':'pilot' if e['status']=='pilot' else 'back','posts':k['posts'],'price_per_post':c['price'],'amount':k['posts']*c['price'],'held':k['held'],
           'followers':c['followers'],'expected_views':round(p['avg']*k['posts']),'per_post':p,'usual':c['usual'],'vs_usual':round(p['mid']/c['usual'],2) if c['usual'] else None,
-          'fit':round(e['fit'],2),'topic_growth':round(e['growth'],2),'audit':e['audit'],'views_per_rupee':round(p['avg']/c['price'],2),'reasons':_reasons(e,data),
+          'fit':round(e['fit'],2),'post_topic':e['topic'],'topic_growth':round(e['growth'],2),'audit':e['audit'],'views_per_rupee':round(p['avg']/c['price'],2),'reasons':_reasons(e,data),
           'checkpoint':{'day':7,'if_views_below':p['low'],'then':'move_held_money' if k['held'] else 'stop_next_post'}})
     spent=sum(r['amount'] for r in rows); held=sum(r['held'] for r in rows)
     out={'brief':b,'plan_date':data['meta']['plan_date'],'picks':rows,'totals':{'budget':b['budget'],'spent':spent,'held':held,'unspent':b['budget']-spent-held,'creators':len(rows),'posts':sum(r['posts'] for r in rows),
          'expected_views':sum(r['expected_views'] for r in rows)},'simulated_prices':True,
          'warnings':[w for w in (['fewer_than_min_creators'] if len(rows)<b['min_creators'] else [])+(['no_creator_fits'] if not rows else [])]}
     if _light: return out
-    S=_simulate(picks) if picks else [0]; q=lambda a:round(S[int(a*(len(S)-1))])
-    out['totals'].update(low=q(.1),high=q(.9))
+    # 80% range measured on whole past plans (real total / expected total), not built from the creators' ranges
+    k=data['meta']['plan_range']; out['totals'].update(low=round(out['totals']['expected_views']*k['low']),high=round(out['totals']['expected_views']*k['high']))
     got={r['id'] for r in rows}
     rej=sorted([e for e in ev if e['c']['id'] not in got and e['status'] in('ok','pilot','excluded','over_price') and e['fit']>=b['min_fit']],key=lambda e:-e['ratio'])[:12]
     out['rejected']=[{'id':e['c']['id'],'reason':e.get('lost') or ('avoid:'+','.join(e['risk_hits']) if e['risk_hits'] else e['status']),'price_per_post':e['c']['price'],'per_post':e['c']['pred'],'views_per_rupee':round(e['c']['pred']['avg']/e['c']['price'],2),'fit':round(e['fit'],2),'audit':e['audit']} for e in rej]
@@ -83,6 +77,16 @@ def _effect(data,b,full,a):
     """What the plan would be without one agent: names and rupees that move."""
     nb={**b,'agents':{**b['agents'],a:False}}; o=make_plan(data,nb,True); d=compare(o,full)
     return {'creators_added_by_agent':d['added'],'creators_removed_by_agent':d['removed'],'money_moved':d['money_moved']}
+def most_followed_plan(data,brief):
+    """The usual way to choose: most followers first, one post each, then round again. Same pool, prices and limits."""
+    b=_brief(brief); pool=sorted([e for e in evaluate(data,{**b,'agents':dict.fromkeys(b['agents'],False)}) if e['status']=='ok'],key=lambda e:(-e['c']['followers'],e['c']['id'])); left=b['budget']; n={}; mega=0
+    for _ in range(3):
+        for e in pool:
+            c=e['c']; k=n.get(c['id'],0); p=c['price']; big=p>=MEGA_PRICE
+            if k>=3 or p>left or (k+1)*p>b['max_share']*b['budget'] or (big and not k and mega>=b['max_mega']): continue
+            mega+=big and not k; n[c['id']]=k+1; left-=p
+    rows=[{'id':e['c']['id'],'decision':'back','posts':n[e['c']['id']],'price_per_post':e['c']['price'],'amount':n[e['c']['id']]*e['c']['price'],'held':0,'followers':e['c']['followers'],'expected_views':round(e['c']['pred']['avg']*n[e['c']['id']]),'per_post':e['c']['pred']} for e in pool if e['c']['id'] in n]
+    return {'picks':rows,'totals':{'budget':b['budget'],'spent':b['budget']-left,'held':0,'unspent':left,'creators':len(rows),'posts':sum(n.values()),'expected_views':sum(r['expected_views'] for r in rows)},'simulated_prices':True}
 def compare(old,new):
     A={r['id']:r for r in old['picks']}; B={r['id']:r for r in new['picks']}
     ch=[{'id':i,'from':A[i]['amount'],'to':B[i]['amount']} for i in A if i in B and (A[i]['amount'],A[i]['held'])!=(B[i]['amount'],B[i]['held'])]
@@ -106,5 +110,7 @@ def _reasons(e,data):
     if e['growth']>=1.1: add('topic_growing','trend',growth=round(e['growth'],2))
     if e['growth']<=.9: add('topic_cooling','trend',growth=round(e['growth'],2))
     if (p['high']+1)/(p['low']+1)>=15 or c['history_posts']<15: add('unsure','intel',low=p['low'],high=p['high'],history_posts=c['history_posts'])
+    r=c['topic_record'].get(e['topic'])
+    if r and r['times']>=1.1: add('good_on_topic','intel',topic=e['topic'],times=r['times'],posts=r['posts'])
     for f in e['audit']['flags']: add('flag_'+f['code'],'auditor',**f.get('values',{}))
     return R

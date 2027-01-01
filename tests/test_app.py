@@ -56,7 +56,7 @@ def fake(monkeypatch, *replies):
 def A(**k): return llm.Action(**{**dict(type="keep", money_quote=None, money_change=None, creators=[], topics_mode=None, topics=[], risks=[]), **k})
 def test_model_cannot_invent_figures(monkeypatch):
     a = start(); fake(monkeypatch, llm.Reply(actions=[], answer="Expect 5 million views."), llm.Reply(actions=[], answer="Expect {{expected}} views."))
-    assert "2.2M" in text(tell(a, "Give me one line for my boss")) or "Expect" in text(tell(a, "x"))
+    assert text(tell(a, "Give me one line for my boss")) == f"Expect {fmt.num(a['view']['expected'])} views."
 def test_model_twice_wrong_falls_back(monkeypatch):
     a = start(); bad = llm.Reply(actions=[], answer="About ₹5 each."); fake(monkeypatch, bad, bad); assert "₹5" not in text(tell(a, "give me a line"))
 def test_model_amount_must_be_typed_by_manager(monkeypatch):
@@ -65,12 +65,13 @@ def test_model_failure_uses_rules(monkeypatch):
     a = start(); monkeypatch.setenv("ANTHROPIC_API_KEY", "x"); monkeypatch.setattr(llm, "client", lambda: (_ for _ in ()).throw(RuntimeError())); assert tell(a, "Cut the budget to ₹6,00,000")["state"]["budget"] == 6e5
 def test_trial_money_follows_the_real_result(monkeypatch):
     """The Auditor flags two creators; one passes its trial, one misses. Only the first gets the held money."""
-    s = start()["state"]; picks = [r for r in B.plan_of(s)["picks"] if r["posts"] == 2][:2]
+    s = start()["state"]; picks = [r for r in B.plan_of(s)["picks"] if r["posts"] >= 2 and not r["held"]][:2]
     data = {**B.DATA, "creators": [{**c, "audit": {"status": "check", "score": .01, "flags": [{"code": "x", "text": "Followers jumped.", "values": {}}]}} if c["id"] in [p["id"] for p in picks] else c for c in B.DATA["creators"]]}
-    monkeypatch.setattr(B, "DATA", data); p = B.plan_of(s); held = [r for r in p["picks"] if r["held"]]; assert len(held) == 2
-    monkeypatch.setattr(B, "_OUT", {held[0]["id"]: [held[0]["per_post"]["high"], 1000], held[1]["id"]: [0, 9999]}); o = B.outcome(s)
-    n = {r["id"]: r["note"] for r in o["rows"]}; assert "released" in n[held[0]["id"]] and "stayed safe" in n[held[1]["id"]]
-    assert B.view(s, p)["held"] == sum(r["held"] for r in held)
+    monkeypatch.setattr(B, "DATA", data); p = B.plan_of(s); held = [r for r in p["picks"] if r["held"]]; mine = {x["id"] for x in picks}; both = [r for r in held if r["id"] in mine]; assert len(both) == 2
+    a, b = both; monkeypatch.setattr(B, "_OUT", {a["id"]: [a["per_post"]["high"], 1000], b["id"]: [0, 9999]}); n = {r["id"]: r["note"] for r in B.outcome(s)["rows"]}
+    assert "released" in n[a["id"]] and "stayed safe" in n[b["id"]] and B.view(s, p)["held"] == sum(r["held"] for r in held)
+    monkeypatch.setattr(B, "_OUT", {a["id"]: [None, 1000]}); o = B.outcome(s); n = {r["id"]: r["note"] for r in o["rows"]}
+    assert "count is missing" in n[a["id"]] and "released" not in n[a["id"]] and "0 of 0" in say.plain(o["sub"])
 def test_gemini_request_and_reply(monkeypatch):
     """The request uses only the documented schema subset, and the reply is parsed and checked like Claude's."""
     import io, json
@@ -84,3 +85,9 @@ def test_gemini_limit_falls_back_to_rules(monkeypatch):
     a = start(); monkeypatch.setenv("GEMINI_API_KEY", "k")
     def urlopen(req, timeout): raise urllib.error.HTTPError(req.full_url, 429, "x", {}, io.BytesIO(b"{}"))
     monkeypatch.setattr(llm.urllib.request, "urlopen", urlopen); assert tell(a, "Cut the budget to ₹6,00,000")["state"]["budget"] == 6e5
+def test_demo_brief_has_a_settled_disagreement_and_an_honest_replay():
+    a = start(); pilot = [r for r in a["view"]["rows"] if r["decision"] == "pilot"]; assert pilot and pilot[0]["flag"] and pilot[0]["held"]
+    o = C.post("/api/outcome", json=a["state"]).json(); print(say.plain(o["head"]), say.plain(o["sub"]), say.plain(o["versus"]["text"])); assert o["versus"]["ours"] > 0
+def test_later_results_never_reach_planning(monkeypatch):
+    monkeypatch.setattr(B, "outcomes", lambda: (_ for _ in ()).throw(AssertionError("read before approval"))); a = start()
+    for q in ("cut to 5 lakh", "why not the biggest one?", "how sure are you?"): tell(a, q)

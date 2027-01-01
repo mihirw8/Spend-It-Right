@@ -50,7 +50,7 @@ class Reply(BaseModel):
     actions: List[Action]
     answer: Optional[str]
 
-W = {"high": 1.0, "medium": .7, "low": .4}
+W = {"high": 1.0, "medium": .7, "low": .5}
 def _ask(system, content, shape): return (_gemini if provider() == "gemini" else _claude)(system, content, shape)
 def _claude(system, content, shape):
     r = client().messages.parse(model=model(), max_tokens=4000, system=system, messages=[{"role": "user", "content": content}], output_format=shape, output_config={"effort": "low"})

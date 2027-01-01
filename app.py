@@ -37,14 +37,14 @@ def sheet(s, p):
     T = p["totals"]; f = dict(budget=F(inr(s["budget"]), "you"), expected=F(num(T["expected_views"]), "model"), total_low=F(num(T["low"]), "model"), total_high=F(num(T["high"]), "model"), spent=F(inr(T["spent"]), "price"), held=F(inr(T["held"]), "price"), unspent=F(inr(T["unspent"]), "calc"), creators=F(T["creators"], "calc"), posts=F(T["posts"], "calc"))
     L = [f"{k} = {v['v']}" for k, v in f.items()]
     def add(r, where):
-        i = r["id"]; c = B.BY[i]; x = r["per_post"]; g = {"name": F(B.name(i, s["topics"]), "data"), "price": F(inr(r["price_per_post"]), "price"), "typical": F(num(x["mid"]), "model"), "low": F(num(x["low"]), "model"), "high": F(num(x["high"]), "model"), "average": F(num(x["avg"]), "model"), "usual": F(num(c["usual"]), "data"), "followers": F(num(c["followers"]), "data"), "fit": F(pct(r["fit"]), "data")}
+        i = r["id"]; c = B.BY[i]; x = r["per_post"]; g = {"name": F(B.name(i, s["topics"]), "data"), "price": F(inr(r["price_per_post"]), "price"), "typical": F(num(x["mid"]), "model"), "low": F(num(x["low"]), "model"), "high": F(num(x["high"]), "model"), "planned": F(num(x["avg"]), "model"), "usual": F(num(c["usual"]), "data"), "followers": F(num(c["followers"]), "data"), "fit": F(pct(r["fit"]), "data")}
         if "amount" in r: g["amount"] = F(inr(r["amount"]), "price"); g["total_views"] = F(num(r["expected_views"]), "model")
         for k, v in g.items(): f[f"{i}_{k}"] = v
         L.append(f"[{where}] " + "; ".join(f"{i}_{k} = {v['v']}" for k, v in g.items()) + ("; numbers flagged: " + " ".join(z["text"] for z in r["audit"]["flags"]) if r["audit"]["flags"] else ""))
     for r in p["picks"][:25]: add(r, r["decision"])
     for r in p["rejected"][:6]: add(r, "left out, " + r["reason"])
-    for t in s["topics"]: f[f"trend_{t}"] = F(pct(abs(B.TREND[t]["growth"] - 1)), B._trend_src()); L.append(f"trend_{t} = {pct(abs(B.TREND[t]['growth'] - 1))} {'up' if B.TREND[t]['growth'] >= 1 else 'down'} on last month for {B.TOPIC[t]}")
-    L += ["Ranges are 80% ranges. Views are counted seven days after posting. Plan date is 13 January 2025."] + [f"Not finished, don't rely on it: {x}" for x in B.META.get("placeholders", [])]
+    for t in s["topics"]: f[f"trend_{t}"] = F(pct(abs(B.TREND[t]["growth"] - 1)), B._trend_src()); L.append(f"trend_{t} = {pct(abs(B.TREND[t]['growth'] - 1))} {'rise' if B.TREND[t]['growth'] >= 1 else 'fall'} forecast over the next four weeks for {B.TOPIC[t]}")
+    L += ["'planned' is what the plan counts on per post; 'typical' is the middle result. Ranges are 80% ranges. Views are counted seven days after posting. Plan date is 13 January 2025."] + [f"Not finished, don't rely on it: {x}" for x in B.META.get("placeholders", [])]
     return "\n".join(L), f
 
 def out(s, p, old=None, say=None, offers=(), **k):

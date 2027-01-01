@@ -7,8 +7,8 @@ const say = segs => (segs || []).map(g => g.v === undefined ? esc(g.t) : `<butto
 const words = segs => (segs || []).map(g => g.v ?? g.t).join("");
 const HUES = ["#8c1a5b", "#0b6f9e", "#b4500b", "#4b6a12", "#5a46a0", "#7a3b2e"];
 const EX = ["We're launching a sunscreen for college students and we have ₹10 lakh.", "A budget gaming headset for students. We can spend ₹8 lakh, and nothing violent please.", "High-protein snack bars for working adults, ₹5 lakh."];
-const MINE = "spend-it-right";
-let cur = null, past = [], talk = [], goal = null, approved = false, real = null, busy = false, openRows = new Set(), showAll = false;
+const MINE = "spend-it-right-v1";
+let cur = null, past = [], talk = [], goal = null, approved = false, real = null, busy = false, openRows = new Set(), showAll = false, testsOpen = false;
 
 /* opening screen */
 { let d = ""; const N = 26; for (const [R, A, n, c] of [[196, 88, 9, N], [92, 22, 14, 12]]) for (let k = 0; k < c; k++) { let p = ""; for (let i = 0; i <= 540; i++) { const t = i * Math.PI / 270, r = R + A * Math.sin(n * t + k * 2 * Math.PI / c) * Math.cos(k * Math.PI / c * 2); p += (i ? "L" : "M") + (r * Math.cos(t)).toFixed(1) + " " + (r * Math.sin(t)).toFixed(1); } d += `<path d="${p}Z"/>`; } $("#rosette").innerHTML = d; }
@@ -54,7 +54,7 @@ const CHEV = '<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3 6l6 6 6-6"
 function row(r, hue, ch) {
   const isNew = ch?.added.some(x => x.id === r.id), moved = ch?.changed.find(x => x.id === r.id), o = openRows.has(r.id);
   return `<article class="row" id="r-${esc(r.id)}"><div class="txt"><h3><i class="dot" style="--c:${hue[r.topic]}"></i>${esc(r.name)}${r.decision === "pilot" ? '<span class="tag">Trial first</span>' : ""}${r.asked ? '<span class="tag">You asked</span>' : isNew ? '<span class="tag new">New</span>' : ""}<small>${esc(r.followers)} followers</small></h3>
-  <div class="words"><p>${say(r.why)}</p>${r.doubt ? `<p class="doubt">${say(r.doubt)}</p>` : ""}</div></div>
+  <div class="words"><p>${say(r.why)}</p>${r.flag?.length ? `<p class="flag">${say(r.flag)}</p>` : ""}${r.doubt ? `<p class="doubt">${say(r.doubt)}</p>` : ""}</div></div>
   <div class="num a"><b>${esc(r.amount_text)}</b><small>${r.posts} post${r.posts > 1 ? "s" : ""}${r.held ? `, ${esc(r.held_text)} held` : ""}${moved ? `<br>was ${esc(moved.frm)}` : ""}</small></div>
   <div class="num v"><b>${esc(r.views)}</b><small>views</small></div>
   <button type="button" class="more" data-more="${esc(r.id)}" aria-expanded="${o}" aria-label="More about ${esc(r.name)}">${CHEV}</button>
@@ -77,6 +77,7 @@ function draw() {
   ${v.rows.length ? `<section><h2 class="big">Who I'd back</h2>${few.map(r => row(r, hue, ch)).join("")}${few.length < v.rows.length ? `<button type="button" class="small all" data-do="all">Show ${v.rows.length - few.length} smaller bets</button>` : ""}</section>` : ""}
   <section class="two"><div class="out"><h2 class="big">Who I left out</h2><ul>${v.left_out.map(x => `<li><div><b>${esc(x.name)}</b><br>${say(x.text)}</div>${approved ? "" : `<button type="button" class="small" data-why="${esc(x.id)}" data-name="${esc(x.name)}">Why not?</button>`}</li>`).join("") || "<li>Nobody else fits this brief.</li>"}</ul></div>
   ${v.risks.length ? `<div class="wrong"><h2 class="big">What could prove me wrong</h2><ul>${v.risks.map(x => `<li>${say(x)}</li>`).join("")}</ul></div>` : ""}</section>
+  ${v.tests?.length ? `<details class="tests"${testsOpen ? " open" : ""}><summary>How I've been tested</summary><p>On real posts from ${esc(v.test_dates)}, which the model never saw in training.</p><dl>${v.tests.map(t => `<div><dt>${esc(t.title)}</dt><dd>${say(t.text)}</dd></div>`).join("")}</dl></details>` : ""}
   <p class="foot">Planned as if today were 13 January 2025, from real public TikTok posts. Creator names are hidden. Tap any underlined figure to see where it comes from.</p>`;
   const slot = $("#strip-slot"); if (slot) { const s = keep || document.createElement("div"); s.className = "strip"; slot.replaceWith(s); strip(v); }
   $("#undo").disabled = !past.length || approved; $("#approve").hidden = approved; $("#approve").disabled = !v.rows.length; $("#dock").hidden = approved;
@@ -84,8 +85,10 @@ function draw() {
 }
 function replay() {
   const m = Math.max(...real.rows.map(r => r.ratio), 1.2), c = Math.min(m, 4);
-  return `<section class="real"><h2 class="big">${say(real.head)}</h2><p>${say(real.sub)}${real.versus ? " " + say(real.versus.text) : ""}</p>${real.rows.map(r => `<div class="bar"><b>${esc(r.name)}</b><div class="track"><div class="fill" style="width:${Math.min(100, r.ratio / c * 100)}%"></div><div class="mark" style="left:${100 / c}%"></div></div><span>${esc(r.got)} views</span>${r.note ? `<span class="n">${esc(r.note)}</span>` : r.posts < r.planned ? `<span class="n">${r.posts ? "Posted only once in the following weeks." : "Didn't post in the following weeks."}</span>` : ""}</div>`).join("")}<p class="key"><span><i style="--c:#8c1a5b"></i>Real views</span><span><i style="--c:#f2a51d"></i>What I expected</span></p></section>`;
+  return `<section class="real"><h2 class="big">${say(real.head)}</h2><p>${say(real.sub)}${real.versus ? " " + say(real.versus.text) : ""}</p>${real.versus ? versus(real.versus) : ""}${real.rows.map(r => `<div class="bar"><b>${esc(r.name)}</b><div class="track"><div class="fill" style="width:${Math.min(100, r.ratio / c * 100)}%"></div><div class="mark" style="left:${100 / c}%"></div></div><span>${esc(r.got)} views</span>${r.note ? `<span class="n">${esc(r.note)}</span>` : ""}</div>`).join("")}<p class="key"><span><i style="--c:#8c1a5b"></i>Real views</span><span><i style="--c:#f2a51d"></i>What I expected</span></p></section>`;
 }
+const big = n => n >= 999500 ? (n / 1e6).toFixed(1) + "M" : n >= 1000 ? Math.round(n / 1e3) + "K" : String(Math.round(n));
+function versus(v) { const m = Math.max(v.ours, v.theirs, 1); return `<div class="vs">${[["This plan", v.ours, "#8c1a5b"], ["Most-followed creators", v.theirs, "#6c5563"]].map(([n, x, c]) => `<div><b>${n}</b><div class="track"><div class="fill" style="width:${x / m * 100}%;background:${c}"></div></div><span>${big(x)} views</span></div>`).join("")}</div>`; }
 function chips() {
   const v = cur.view, c = [], b = v.budget, r = n => "₹" + n.toLocaleString("en-IN");
   if (b > 60000) c.push(`Cut the budget to ${r(Math.round(b * .6 / 10000) * 10000)}`);
@@ -118,6 +121,7 @@ function approve() { approved = true; real = null; draw(); scrollTo(0, 0); }
 
 $("#say").onsubmit = e => { e.preventDefault(); const i = $("#say-text"), t = i.value; i.value = ""; send(t); };
 $("#chips").onclick = e => { const b = e.target.closest("button"); if (b) send(b.textContent); };
+$("#plan").addEventListener("toggle", e => { if (e.target.matches(".tests")) testsOpen = e.target.open; }, true);
 $("#undo").onclick = undo; $("#approve").onclick = approve;
 $("#fresh").onclick = () => { try { localStorage.removeItem(MINE); } catch {} cur = null; goal = null; $("#work").hidden = true; $("#start").hidden = false; $("#ask").hidden = true; $("#goal-text").value = ""; $("#goal-text").focus(); };
 $("#reply").onclick = e => { const t = talk.at(-1); if (e.target.closest(".x")) { t.shut = true; reply(); } const o = e.target.closest("[data-offer]"); if (o) { const x = t.offers[o.dataset.offer]; if (x.dismiss) { t.shut = true; reply(); } else send(x.label, x.action); } };

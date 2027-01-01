@@ -13,6 +13,13 @@ def render(text, facts):
         f = facts[m[1]]; out.append(dict(f)); i = m.end()
     if i < len(text): out.append({"t": text[i:]})
     return out
+NUM = re.compile(r"₹?\d[\d,]*(?:\.\d+)?(?:%|[KM]\b)?")
+def tag(text, src):
+    """A finished sentence from our tests or data, with each figure in it given its source."""
+    out, i = [], 0
+    for m in NUM.finditer(text):
+        v = m[0].rstrip(","); out += ([{"t": text[i:m.start()]}] if m.start() > i else []) + [F(v, src)]; i = m.start() + len(v)
+    return out + ([{"t": text[i:]}] if i < len(text) else [])
 def plain(segs): return "".join(s.get("t", s.get("v", "")) for s in segs)
 
 _WORDNUM = re.compile(r"\b(two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|dozen|twenty|thirty|forty|fifty|hundred|thousand|lakhs?|crores?|million|billion|percent|per cent|half|twice|double|triple|third|quarter)\b", re.I)

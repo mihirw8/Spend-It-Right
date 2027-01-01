@@ -3,9 +3,9 @@ Both return the same list of actions, so the planner never depends on which one 
 import re
 from core.fmt import money, percent
 # words managers use for products and audiences -> topic ids in the engine's data
-LEX = [(r"sun ?screen|spf|skin ?care|serum|moisturi[sz]er|face ?wash|acne", {"skincare": 1, "makeup": .6}),
+LEX = [(r"sun ?screen|spf|skin ?care|serum|moisturi[sz]er|face ?wash|acne", {"skincare": 1, "makeup": .7}),
  (r"make ?up|lipstick|beauty|cosmetic|mascara|kajal", {"makeup": 1, "skincare": .5}), (r"shampoo|hair", {"hair": 1, "makeup": .4}),
- (r"college|students?|campus|university|hostel|gen ?z|teens?|school", {"student": .7, "lifestyle": .4}),
+ (r"college|students?|campus|university|hostel|gen ?z|teens?|school", {"student": .7, "lifestyle": .5}),
  (r"fashion|clothes|clothing|outfit|sneakers?|shoes|jewell?ery|kurta|jeans|t-?shirts?", {"fashion": 1, "shopping": .5}),
  (r"protein|fitness|gym|workout|activewear|yoga", {"fitness": 1, "health": .6}), (r"healthy|nutrition|vitamins?|wellness", {"health": 1, "fitness": .5}),
  (r"snacks?|food|cook\w*|recipe|restaurant|chocolate|biscuits?|noodles|spices?|masala", {"food": 1}), (r"coffee|tea|chai|drinks?|juice|soda", {"coffee": 1, "food": .5}),

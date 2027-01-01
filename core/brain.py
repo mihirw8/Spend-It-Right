@@ -2,9 +2,9 @@
 import json, pathlib, sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "engine"))
-from spendright.plan import load, make_plan, compare, why_not as engine_why_not, fit as engine_fit
+from spendright.plan import load, make_plan, compare, why_not as engine_why_not, most_followed_plan, fit as engine_fit
 from core.fmt import inr, num, pct
-from core.say import F, render
+from core.say import F, render, tag
 from core import understand as U
 
 DATA = load(str(ROOT / "engine" / "data.json")); META = DATA["meta"]
@@ -19,7 +19,7 @@ EVIDENCE = _opt("evidence.json"); _OUT = None
 def outcomes():
     """Real later results. Read only after approval, never while planning."""
     global _OUT
-    if _OUT is None: _OUT = _opt("outcomes.json") or {}
+    if _OUT is None: _OUT = (_opt("outcomes.json") or {}).get("outcomes", {})
     return _OUT
 
 MIN_BUDGET, MAX_BUDGET = 20_000, 50_000_000
@@ -45,32 +45,41 @@ def plan_of(s): return make_plan(DATA, brief_of(s))
 # ---------- what the manager sees ----------
 def _trend_src(): return "placeholder" if unfinished("trends") else "model"
 def growth_words(g, slot="g"):
-    return f"up {{{{{slot}}}}} on last month" if g >= 1.005 else f"down {{{{{slot}}}}} on last month" if g <= .995 else "level with last month"
+    """Forecast share of posts over the next four weeks, against the last four."""
+    return f"likely to rise {{{{{slot}}}}} over the next four weeks" if g >= 1.005 else f"likely to slip {{{{{slot}}}}} over the next four weeks" if g <= .995 else "likely to hold steady over the next four weeks"
+def _fill(x, f, flags):
+    """render(), with the Auditor's own sentences put in whole."""
+    if "{{flag}}" not in x: return render(x, f)
+    return [g for z in flags for g in tag(z["text"] + " ", "data")] + render(x.replace("{{flag}} ", ""), f)
 def row(r, s):
     c = BY[r["id"]]; p = r["per_post"]; codes = {x["code"]: x["values"] for x in r["reasons"]}; t = main_topic(c, s["topics"])
     f = dict(avg=F(num(p["avg"]), "model"), mid=F(num(p["mid"]), "model"), low=F(num(p["low"]), "model"), high=F(num(p["high"]), "model"), usual=F(num(r["usual"]), "data"),
              price=F(inr(r["price_per_post"]), "price"), fit=F(pct(c["topics"].get(t, 0)), "data"), g=F(pct(abs(r["topic_growth"] - 1)), _trend_src()), n=F(c["history_posts"], "data"),
              held=F(inr(r["held"]), "price"), fol=F(num(r["followers"]), "data"), day=F(r["checkpoint"]["day"], "calc"))
     topic = low(TOPIC.get(t, "your topic")); growing = r["topic_growth"] >= 1.1 and not unfinished("trends")
-    if r["decision"] == "pilot": why = "Try one post first. The forecast is good, but something in their numbers needs checking, so I'm holding {{held}}."
-    elif r["id"] in s["include"]: why = "In because you asked. I expect about {{avg}} views a post on average."
-    elif r["fit"] >= .6: why = f"Mostly posts about {topic}, so the fit is close. " + ("The topic is growing too." if growing else "I expect about {{avg}} views a post on average.")
+    good = codes.get("good_on_topic"); pt = r.get("post_topic"); ask = low(TOPIC.get(pt, topic))
+    if good: f["times"] = F(f"{good['times']:.1f} times", "data")
+    if r["decision"] == "pilot": why = "Try one post first. The forecast is good, but their numbers need checking" + (", so I'm holding {{held}} until it reports." if r["held"] else ".")
+    elif r["id"] in s["include"]: why = "In because you asked. I'm planning on about {{avg}} views a post."
+    elif good: why = f"Their posts about {ask} get {{{{times}}}} their usual views." + (" The topic is growing too." if growing else "")
+    elif r["fit"] >= .6: why = f"Mostly posts about {topic}, so the fit is close. " + ("The topic is growing too." if growing else "I'm planning on about {{avg}} views a post.")
     elif "above_usual" in codes: why = "I expect the next post to beat their usual {{usual}} views, landing nearer {{mid}}."
     elif r["price_per_post"] <= 12000: why = "A low-cost bet at {{price}} a post. " + f"{{{{fit}}}} of recent posts are about {topic}."
-    else: why = f"I expect about {{{{avg}}}} views a post on average, and {{{{fit}}}} of recent posts are about {topic}."
+    else: why = f"I'm planning on about {{{{avg}}}} views a post, and {{{{fit}}}} of recent posts are about {topic}."
     doubt = None
-    if "below_usual" in codes: doubt = "Most posts will do less. A typical one should land near {{mid}}, below their usual {{usual}}, and the average counts on the odd hit."
+    if r["decision"] == "pilot": doubt = None  # the flag itself is shown below
+    elif "below_usual" in codes: doubt = "A typical post should land near {{mid}} views, below their usual {{usual}}." + (" The plan counts on the odd hit." if p["avg"] > 1.5 * p["mid"] else "")
     elif "unsure" in codes: doubt = "I'm unsure about reach. One post could get {{low}} views or {{high}}." if c["history_posts"] >= 15 else "I'm unsure about reach, with only {{n}} recent posts to judge from."
     flags = r["audit"]["flags"]
-    audit = " ".join(x["text"] for x in flags) if flags else "The numbers look normal for an account this size." if not unfinished("audit") else "Not checked yet. This agent is still being built."
+    audit = "{{flag}}" if flags else "The numbers look normal for an account this size." if not unfinished("audit") else "Not checked yet. This agent is still being built."
     agents = [
-        ("Likely views", "Influencer Intel", "A typical post should get {{mid}} views, and eight in ten should land between {{low}} and {{high}}. Their usual is {{usual}}. Now and then one takes off, which lifts the average to {{avg}}."),
-        ("Topic", "Trend Scout", f"Interest in their topics is {growth_words(r['topic_growth'])}." + (" This is a placeholder until the forecast is finished." if unfinished("trends") else "")),
+        ("Likely views", "Influencer Intel", "A typical post should get {{mid}} views, and eight in ten should land between {{low}} and {{high}}. Their usual is {{usual}}. I plan on {{avg}}, because posts sometimes take off and past plans were too hopeful, so I cut the forecast."),
+        ("What to post", "Trend Scout", f"Ask for {ask}. Interest in their topics is {growth_words(r['topic_growth'])}." + (" This is a placeholder until the forecast is finished." if unfinished("trends") else " Topics are hard to forecast, so this only tilts the plan.")),
         ("Trust and fit", "Campaign Auditor", audit + f" {{{{fit}}}} of recent posts are about {topic}.")]
     stop = ("If the first post gets fewer than {{low}} views by day {{day}}, " + ("stop there and " if r["posts"] > 1 or r["held"] else "") + "" + ("move the {{held}} I'm holding to the next creator in line." if r["held"] else "don't book the next one." if r["posts"] > 1 else "don't book them again."))
     return dict(id=r["id"], name=name(r["id"], s["topics"]), decision=r["decision"], posts=r["posts"], amount=r["amount"], held=r["held"], amount_text=inr(r["amount"]), held_text=inr(r["held"]),
         followers=num(r["followers"]), views=num(r["expected_views"]), share=(r["amount"] + r["held"]) / s["budget"], topic=t, asked=r["id"] in s["include"],
-        why=render(why, f), doubt=render(doubt, f) if doubt else None, agents=[dict(label=a, agent=b, text=render(x, f)) for a, b, x in agents], stop=render(stop, f), flagged=bool(flags))
+        why=render(why, f), doubt=render(doubt, f) if doubt else None, agents=[dict(label=a, agent=b, text=_fill(x, f, flags)) for a, b, x in agents], flag=[g for x in flags for g in tag(x["text"] + " ", "data")], stop=render(stop, f), flagged=bool(flags))
 
 def biggest_left_out(s, plan):
     got = {r["id"] for r in plan["picks"]}
@@ -87,6 +96,8 @@ def left_out(s, plan):
     for r in plan["rejected"]:
         if r["reason"] in ("budget", "share_limit") and len(out) < 3:
             add(r["id"], "Next in line. " + ("One post would go over the limit for a single creator." if r["reason"] == "share_limit" else "First to come in if you add money or someone drops out."), {})
+    for r in plan["rejected"]:
+        if r["reason"] == "low_value" and len(out) < 3: add(r["id"], "Too few views for the price, at {{v}} per thousand rupees. I'd rather leave the money unspent.", dict(v=F(f"{r['views_per_rupee'] * 1000:,.0f}", "calc"))); break
     return out
 
 def risks(s, plan):
@@ -130,10 +141,10 @@ def view(s, plan):
     f = dict(n=F(count(n, "creator"), "calc"), v=F(num(T["expected_views"]), "model"), lo=F(num(T["low"]), "model"), hi=F(num(T["high"]), "model"), held=F(inr(T["held"]), "price"), p=F(pilots, "calc"), sp=F(inr(T["spent"]), "price"), left=F(inr(T["unspent"]), "calc"))
     return dict(reading=reading(s), budget=s["budget"], budget_text=inr(s["budget"]),
         head=render("Back {{n}} and expect about {{v}} views.", f) if n else render("No creator fits this brief yet.", {}),
-        sub=render("The real total should land between {{lo}} and {{hi}} eight times in ten, counted seven days after each post." + (" {{held}} stays on hold until the trial posts report." if T["held"] else ""), f) if n else render("Try a wider topic, a bigger budget, or fewer things to avoid.", {}),
+        sub=render("The real total should land between {{lo}} and {{hi}} eight times in ten, counted seven days after each post." + (" {{held}} stays on hold until the trial post reports." if T["held"] else "") + (" I'd leave {{left}} unspent, because nobody else who fits would earn enough views for it." if T["unspent"] > .05 * s["budget"] else ""), f) if n else render("Try a wider topic, a bigger budget, or fewer things to avoid.", {}),
         rows=[row(r, s) for r in plan["picks"]], held=T["held"], held_text=inr(T["held"]), unspent=T["unspent"], unspent_text=inr(T["unspent"]), spent_text=inr(T["spent"]), expected=T["expected_views"],
         left_out=left_out(s, plan), risks=risks(s, plan), question=question(s, plan), few="fewer_than_min_creators" in plan["warnings"] and n > 0,
-        plan_date=plan["plan_date"], placeholders=META.get("placeholders", []), can_replay=bool(_opt("outcomes.json")))
+        plan_date=plan["plan_date"], placeholders=META.get("placeholders", []), can_replay=(ROOT / "engine" / "outcomes.json").exists(), tests=[dict(title=c["title"], text=tag(c["text"], "test")) for c in (EVIDENCE or {}).get("checks", [])], test_dates=(EVIDENCE or {}).get("test_dates"))
 
 def changes(old, new, s):
     if not old: return None
@@ -228,6 +239,8 @@ def act(a, s, plan):
         s["avoid"] = [r for r in s["avoid"] if r not in a["risks"]]; return replan("I've lifted that rule.")
     if k == "spread":
         s["spread"] = bool(a["on"]); s["asked"] = True; new = plan_of(s); top = lambda p: max((r["amount"] + r["held"] for r in p["picks"]), default=0)
+        
+        if s["spread"] and not compare(plan, new)["money_moved"]: return same("It's already spread as wide as the prices allow, with no creator getting more than {{top}}.", dict(top=F(inr(top(new)), "price")))
         return replan("The money is spread wider now, with no creator getting more than {{top}}." if s["spread"] else "I'm backing the strongest creators harder again, up to {{top}} each.", dict(top=F(inr(top(new)), "price")))
     if k == "no_mega": s["no_mega"] = True; return replan("No creators with a million followers or more.")
     if k == "max_price": s["max_price"] = a["money"]; return replan("Nobody over {{mp}} a post.", dict(mp=F(inr(a["money"]), "you")))
@@ -238,11 +251,16 @@ def act(a, s, plan):
             mv = e[key]["money_moved"]; f[f"m{i}"] = F(inr(mv), "calc")
             L.append(f"{nme} {'moved {{m%d}}' % i if mv else 'changed nothing'}" + (" using placeholder figures" if ph and unfinished(ph) and mv else " and isn't finished yet" if ph and unfinished(ph) else ""))
         p = [r for r in plan["picks"] if r["decision"] == "pilot"]
-        return same(f"Compared with the same plan without each agent: {join(L)}." + (f" They disagreed on {join(nm(r['id']) for r in p)}. The forecast was strong but the numbers looked unusual, so I settled on one trial post with the rest held." if p else " They didn't disagree on anyone in this plan."), f)
+        return same(f"Compared with the same plan without each agent: {join(L)}." + (f" They disagreed on {join(nm(r['id']) for r in p)}. The forecast was strong but the numbers looked unusual, so I settled on one trial post, with money for a second held back." if p else " They didn't disagree on anyone in this plan."), f)
     if k == "trust":
         T = plan["totals"]; f = dict(lo=F(num(T["low"]), "model"), hi=F(num(T["high"]), "model")); t = "I'm fairly sure about the range, and much less sure about any single creator. Plan for somewhere between {{lo}} and {{hi}} views. "
-        for i, x in enumerate((EVIDENCE or {}).get("headlines", [])[:3]): t += x["text"] + " "; f.update({k2: F(v, "test") for k2, v in x.get("facts", {}).items()})
-        return same(t + "Every figure here comes from a model trained on real posts, and you can tap any of them to see its source.", f)
+        ev = {c["id"]: c["text"] for c in (EVIDENCE or {}).get("checks", [])}; t = "Plan for somewhere between {{lo}} and {{hi}} views, and don't bank on the middle. "
+        for c in ("plan_range", "later_posts"):
+            for g in tag(ev.get(c, ""), "test"):
+                if "v" in g: f[f"e{len(f)}"] = g; t += f"{{{{e{len(f) - 1}}}}}"
+                else: t += g["t"]
+            t += " "
+        return same(t + "All the test results are at the bottom of the plan.", f)
     if k == "risks":
         R = risks(s, plan); f, t = {}, ""
         for i, segs in enumerate(R[:2]):
@@ -258,24 +276,35 @@ def act(a, s, plan):
     if k == "audit":
         fl = [r for r in plan["picks"] if r["audit"]["flags"]]
         if unfinished("audit"): return same("I haven't checked anyone's numbers yet, because that agent is still being built. Treat every creator here as unchecked.")
-        return same(f"I'd check {join(nm(r['id']) for r in fl)} before spending more. {fl[0]['audit']['flags'][0]['text']} It's something to look into, not proof of anything." if fl else "Nobody in this plan has unusual numbers for their size.")
+        
+        if fl:
+            f, t = {}, ""
+            for g in tag(fl[0]["audit"]["flags"][0]["text"], "data"):
+                if "v" in g: f[f"a{len(f)}"] = g; t += f"{{{{a{len(f) - 1}}}}}"
+                else: t += g["t"]
+            return same(f"I'd check {join(nm(r['id']) for r in fl)} before spending more. {t} It's something to look into, not proof of anything.", f)
+        return same("Nobody in this plan has unusual numbers for their size.")
     return same("I didn't follow that. You can change the budget, ask why someone is in or out, tell me what to avoid, or ask what could go wrong.")
 
 def outcome(s):
-    """After approval: what the chosen creators' next posts really got, and what the pilot rule would have done."""
-    real = outcomes(); plan = plan_of(s); rows, tot, exp, inside, n = [], 0, 0, 0, 0
+    """After approval: what the chosen creators' next posts really got, and what the trial rule would have done.
+    A post whose count was never recorded adds nothing to the total, for both plans, and is reported as missing."""
+    real = outcomes(); plan = plan_of(s); rows, tot, exp, inside, n, gone = [], 0, 0, 0, 0, 0
     for r in plan["picks"]:
-        v = [x or 0 for x in real.get(r["id"], [])]; got = v[:r["posts"]]; note = None; post2 = 0
+        v = real.get(r["id"], []); got = v[:r["posts"]]; note = []
         if r["held"]:
-            ok = bool(got) and got[0] >= r["per_post"]["low"]; note = "Passed the trial, so the held money was released." if ok else "Missed the trial mark, so the held money stayed safe."
-            if ok: post2 = sum(v[1:1 + r["held"] // r["price_per_post"]])
-        for x in got: n += 1; inside += r["per_post"]["low"] <= x <= r["per_post"]["high"]
-        tot += sum(got) + post2; exp += r["expected_views"]; rows.append(dict(id=r["id"], name=name(r["id"], s["topics"]), got=num(sum(got) + post2), expected=num(r["expected_views"]), ratio=(sum(got) + post2) / max(1, r["expected_views"]), note=note, posts=len(got), planned=r["posts"]))
-    T = plan["totals"]; f = dict(t=F(num(tot), "real"), e=F(num(exp), "model"), lo=F(num(T["low"]), "model"), hi=F(num(T["high"]), "model"), i=F(f"{inside} of {n}", "real"))
-    res = dict(rows=rows, head=render("These creators really got {{t}} views.", f), sub=render(("That's inside" if T["low"] <= tot <= T["high"] else "That's above" if tot > T["high"] else "That's below") + " the range I gave, {{lo}} to {{hi}}. I expected {{e}}. {{i}} single posts landed inside their own range.", f), versus=None)
-    try:
-        from spendright.plan import most_followed_plan
-        m = most_followed_plan(DATA, brief_of(s)); mv = sum(sum((x or 0) for x in real.get(r["id"], [])[:r["posts"]]) for r in m["picks"])
-        res["versus"] = dict(text=render("The same money on the most-followed creators who fit would have got {{m}}.", dict(m=F(num(mv), "real"))), ours=tot, theirs=mv)
-    except ImportError: pass
+            first = got[0] if got else None; ok = first is not None and first >= r["per_post"]["low"]
+            note.append("Passed the trial, so I'd have released the held money." if ok else "The trial count is missing, so I'd have kept the held money." if got and first is None else "Missed the trial mark, so the held money stayed safe.")
+            if ok: got = v[:1 + r["held"] // r["price_per_post"]]
+        miss = sum(x is None for x in got); gone += miss; seen = [x for x in got if x is not None]
+        if len(v) < r["posts"]: note.append("Posted less than planned in the next four weeks." if v else "Didn't post in the next four weeks.")
+        if miss: note.append("Some view counts are missing, so this is too low.")
+        n += len(seen); inside += sum(r["per_post"]["low"] <= x <= r["per_post"]["high"] for x in seen); tot += sum(seen); exp += r["expected_views"]
+        rows.append(dict(id=r["id"], name=name(r["id"], s["topics"]), got=num(sum(seen)), expected=num(r["expected_views"]), ratio=sum(seen) / max(1, r["expected_views"]), note=" ".join(note)))
+    T = plan["totals"]; f = dict(t=F(num(tot), "real"), e=F(num(exp), "model"), lo=F(num(T["low"]), "model"), hi=F(num(T["high"]), "model"), i=F(f"{inside} of {n}", "real"), g=F(gone, "real"))
+    where = "inside the range I gave" if T["low"] <= tot <= T["high"] else "above the range I gave" if tot > T["high"] else "below the range I gave"
+    diff = " and well below the {{e}} I expected" if tot < .7 * exp else " and well above the {{e}} I expected" if tot > 1.3 * exp else " and close to the {{e}} I expected"
+    res = dict(rows=rows, head=render("These creators really got {{t}} views.", f), sub=render(f"That's {where}, {{{{lo}}}} to {{{{hi}}}},{diff}. " + "{{i}} posts landed inside their own range." + (f" {{{{g}}}} {'post has' if gone == 1 else 'posts have'} no recorded count." if gone else ""), f))
+    m = most_followed_plan(DATA, brief_of(s)); mv = sum(x or 0 for r in m["picks"] for x in real.get(r["id"], [])[:r["posts"]])
+    res["versus"] = dict(text=render("The same money on the most-followed creators who fit got {{m}}.", dict(m=F(num(mv), "real"))), ours=tot, theirs=mv)
     return res

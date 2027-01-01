@@ -1,0 +1,93 @@
+{
+ "test_dates": "13 January to 13 March 2025",
+ "checks": [
+  {
+   "id": "later_posts",
+   "title": "Later posts and two baselines",
+   "numbers": {
+    "seen": {
+     "posts": 174591,
+     "model_error": 0.612,
+     "recent_median_error": 0.669,
+     "recent_average_error": 0.917
+    },
+    "unseen": {
+     "posts": 20816,
+     "model_error": 0.619,
+     "recent_median_error": 0.661,
+     "recent_average_error": 0.877
+    }
+   },
+   "text": "On 195,407 later posts the model's error is 0.613, against 0.668 for the creator's recent median and 0.912 for their recent average. It also wins on creators it never saw in training."
+  },
+  {
+   "id": "language_model",
+   "title": "Language model guess",
+   "numbers": {
+    "posts": 200,
+    "model_error": 0.7092,
+    "language_model_error": 0.7554
+   },
+   "text": "On 200 later posts the model's error is 0.709, against 0.755 for a language model given the same facts. The lead is small."
+  },
+  {
+   "id": "confidence",
+   "title": "Confidence",
+   "numbers": {
+    "inside_80_range": 0.81,
+    "inside_80_range_plan_date": 0.797
+   },
+   "text": "81% of real results fell inside the 80% range. The ranges are wide, and the model missed most viral hits: 77% of posts that did five times the usual level landed above the range."
+  },
+  {
+   "id": "plan",
+   "title": "The plan against the most-followed creators",
+   "numbers": {
+    "all_creators": {
+     "ours_m": 51.1,
+     "most_followed_m": 34.5,
+     "recent_median_m": 31.3,
+     "recent_average_m": 15.6
+    },
+    "brief_fit_creators": {
+     "ours_m": 10.8,
+     "most_followed_m": 1.4,
+     "recent_median_m": 9.1,
+     "recent_average_m": 8.7
+    }
+   },
+   "text": "Over five plan dates our picks earned 51.1M real views against 34.5M for the most-followed creators at the same budget and simulated prices. The lead over simpler planners that use recent results is not certain, because a few viral posts move the totals."
+  },
+  {
+   "id": "plan_range",
+   "title": "Whole-plan range",
+   "numbers": {
+    "correction": 0.697,
+    "inside_80_range_later_plans": 0.903,
+    "plans": 259
+   },
+   "text": "Plans built from the highest predictions are over-optimistic: real totals were about 70% of predicted ones on past plans, so every estimate is cut by that much. After this, 90% of later plans landed inside the 80% range, so the range is slightly too wide."
+  },
+  {
+   "id": "trend",
+   "title": "Trend Scout",
+   "numbers": {
+    "hits_of_10": 4.4,
+    "repeat_last_month": 1.0,
+    "chance": 2.0
+   },
+   "text": "4.4 of its top 10 hashtags became fast growers, against 1.0 when repeating last month and 2.0 by chance. Its broad topic forecasts did not beat assuming no change in the test period, so they only tilt the plan slightly."
+  },
+  {
+   "id": "auditor",
+   "title": "Campaign Auditor",
+   "numbers": {
+    "caught_of_10": 5.8,
+    "simple_rule": 2.1,
+    "wasted_with": 204200,
+    "wasted_without": 296000
+   },
+   "text": "It caught 5.8 of 10 planted problems, against 2.1 for a simple jump rule. With problems planted in a fifth of creators, it cut wasted money per plan from about ₹296,000 to ₹204,200."
+  }
+ ]
+}

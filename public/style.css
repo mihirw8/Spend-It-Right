@@ -138,3 +138,10 @@ h2.big{font-size:clamp(25px,3vw,34px);font-weight:700;font-stretch:88%;line-heig
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
 @media print{header,#dock,.more,.out button,.signed div{display:none!important}#work{padding:0}}
+
+.row .flag{border-radius:8px;background:#fff3d9;padding:6px 12px;margin:6px 0;width:fit-content;max-width:64ch}
+.vs{margin:18px 0 26px}.vs>div{display:grid;grid-template-columns:minmax(0,210px) minmax(0,1fr) 150px;gap:6px 14px;align-items:center;margin:10px 0}.vs .track{height:34px}.vs span{font-weight:650}
+.tests{border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:6px 0}
+.tests summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-size:20px;font-weight:650}.tests summary::after{content:"+";margin-inline-start:auto;font-size:26px;font-weight:400}.tests[open] summary::after{content:"\2212"}
+.tests dl{display:grid;grid-template-columns:1fr 1fr;gap:18px clamp(28px,5vw,64px);margin:14px 0 18px}.tests dt{font-weight:650}.tests dd{margin:0}
+@media(max-width:720px){.vs>div{grid-template-columns:1fr auto}.vs .track{grid-column:1/-1;grid-row:2}.tests dl{grid-template-columns:1fr}}
