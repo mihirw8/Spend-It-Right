@@ -7,10 +7,10 @@ Needs Python 3.11 or newer and Git. The same commands work on Windows, macOS and
 ```
 git clone https://github.com/mihirw8/Spend-It-Right.git
 cd Spend-It-Right
-python -m pip install -r requirements.txt uvicorn
-python -m uvicorn app:app --port 8000
+python -m pip install -r requirements.txt
+python app.py
 ```
-Then open http://localhost:8000. Press Ctrl+C in the terminal to stop it.
+Then open http://127.0.0.1:8000. Press Ctrl+C in the terminal to stop it.
 
 To run the tests: `python -m pip install pytest httpx2`, then `python -m pytest tests`.
 ### Language model

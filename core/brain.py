@@ -320,6 +320,11 @@ def act(a, s, plan):
     if k == "no_mega": s["no_mega"] = True; return replan("No creators with a million followers or more.")
     if k == "max_price": s["max_price"] = a["money"]; return replan("Nobody over {{mp}} a post.", dict(mp=F(inr(a["money"]), "you")))
     if k == "keep": s["asked"] = True; return same("Good, I'll keep the plan as it is.")
+    if k == "summary":
+        if not plan["picks"]: return same("There's nobody in the plan yet.")
+        T = plan["totals"]; r = max(plan["picks"], key=lambda r: r["amount"])
+        return same("Spend {{sp}} on {{n}} and expect about {{v}} views, with {{lo}} to {{hi}} as the realistic range." + (" {{held}} stays back until a trial post reports." if T["held"] else "") + f" The biggest bet is {nm(r['id'])}, at {{{{a}}}}. Prices are simulated.", dict(sp=F(inr(T["spent"]), "price"), n=F(count(T["creators"], "creator"), "calc"), v=F(num(T["expected_views"]), "model"), lo=F(num(T["low"]), "model"), hi=F(num(T["high"]), "model"), held=F(inr(T["held"]), "price"), a=F(inr(r["amount"]), "price")))
+    if k == "busy": return same("That one needs the language model, and it isn't answering right now. Try again in a minute. Budget changes, \"why not\" questions and risks still work straight away.")
     if k == "agents":
         e = plan["agent_effect"]; L = []; f = {}
         for i, (key, nme, ph) in enumerate((("intel", "Influencer Intel", None), ("trend", "Trend Scout", "trends"), ("auditor", "Campaign Auditor", "audit"))):

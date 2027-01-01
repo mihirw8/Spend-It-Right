@@ -111,7 +111,7 @@ const save = () => { try { localStorage.setItem(MINE, JSON.stringify({ cur, past
 async function send(text, action) {
   if (busy || !cur) return; text = text.trim(); if (!text) return; busy = true;
   const history = talk.slice(-3).flatMap(t => ["Manager: " + t.you, "You: " + words(t.me)]);
-  talk.push({ you: text, me: [] }); reply(true); $("#plan").classList.add("busy");
+  talk.push({ you: text, me: [] }); reply(true); $("#plan").classList.add("busy"); const slow = setTimeout(() => { const d = $(".dots"); if (d) d.textContent = "Thinking it over. Open questions can take a few seconds"; }, 1500);
   try {
     const r = await post("/api/turn", { text, action, state: cur.state, history });
     if (r.do) { talk.pop(); r.do === "undo" ? undo() : approve(); }
@@ -121,7 +121,7 @@ async function send(text, action) {
       Object.assign(talk.at(-1), { me: r.reply, offers: r.offers, compare: r.compare }); const y = scrollY; cur = { state: r.state, view: r.view, changes: r.changes }; draw(); scrollTo(0, moved ? 0 : y);
     }
   } catch { talk.at(-1).me = [{ t: "I couldn't reach the planner, so nothing has changed. Try sending that again." }]; reply(); $("#say-text").value ||= action ? "" : text; }
-  $("#plan").classList.remove("busy"); busy = false;
+  clearTimeout(slow); $("#plan").classList.remove("busy"); busy = false;
 }
 function undo() { const p = past.pop(); if (!p) { talk.push({ you: "Undo", me: [{ t: "This is the first version, so there's nothing to undo." }] }); reply(); return; } cur = { ...p, changes: null }; talk.push({ you: "Undo", me: [{ t: "Done. You're back to the version before." }] }); draw(); }
 function approve() { approved = true; real = null; draw(); scrollTo(0, 0); }

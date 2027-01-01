@@ -4,7 +4,7 @@ Any failure returns None and the rules in understand.py take over, so the app ke
 
 Two providers sit behind _ask(): Google Gemini (free tier, set GEMINI_API_KEY) and Claude (set ANTHROPIC_API_KEY).
 If both keys are set, Gemini is used unless LLM_PROVIDER=claude."""
-import json, logging, os, pathlib, urllib.error, urllib.request
+import concurrent.futures, json, logging, os, pathlib, socket, time, urllib.error, urllib.request
 from typing import List, Literal, Optional
 from pydantic import BaseModel
 from core.fmt import money, percent
@@ -27,7 +27,7 @@ def ready(): return provider() is not None
 def client():
     global _client
     if _client is None:
-        import anthropic; _client = anthropic.Anthropic(timeout=25, max_retries=1)
+        import anthropic; _client = anthropic.Anthropic(timeout=LIMIT, max_retries=0)
     return _client
 
 class Topic(BaseModel):
@@ -52,7 +52,23 @@ class Reply(BaseModel):
     answer: Optional[str]
 
 W = {"high": 1.0, "medium": .7, "low": .5}
+LIMIT = 12  # seconds. The free tier can take 5 to 9 on a busy day, and nobody should wait much longer than that
+REST = 60   # after a failure, answer by rules for this long instead of making every message wait
+_pool = concurrent.futures.ThreadPoolExecutor(8); _rest_until = 0.0
+def resting(): return time.monotonic() < _rest_until
 def _ask(system, content, shape): return (_gemini if provider() == "gemini" else _claude)(system, content, shape)
+def ask(system, content, shape):
+    """_ask() with a hard time limit, a short rest after any failure, and its time in the log."""
+    global _rest_until
+    t = time.monotonic()
+    try: r = _pool.submit(_ask, system, content, shape).result(LIMIT)
+    except Exception as e:
+        _rest_until = time.monotonic() + REST; why = f"no answer in {LIMIT} seconds" if isinstance(e, concurrent.futures.TimeoutError) else str(e)[:200] or type(e).__name__
+        log.warning("language model skipped after %.1f s, rules used for the next minute: %s", time.monotonic() - t, why); raise
+    log.info("language model answered in %.1f s", time.monotonic() - t); return r
+_find = socket.getaddrinfo
+def _v4_first(*a, **k): return sorted(_find(*a, **k), key=lambda x: x[0] != socket.AF_INET)
+socket.getaddrinfo = _v4_first  # Python tries addresses one by one, so a broken IPv6 route would hold up every request
 def _claude(system, content, shape):
     r = client().messages.parse(model=model(), max_tokens=4000, system=system, messages=[{"role": "user", "content": content}], output_format=shape, output_config={"effort": "low"})
     if r.stop_reason != "end_turn": raise RuntimeError(f"stopped: {r.stop_reason}")
@@ -70,10 +86,10 @@ def _flat(x, defs):
 def _gemini(system, content, shape):
     sc = shape.model_json_schema()
     body = {"systemInstruction": {"parts": [{"text": system}]}, "contents": [{"role": "user", "parts": [{"text": content}]}],
-            "generationConfig": {"maxOutputTokens": 4000, "responseMimeType": "application/json", "responseJsonSchema": _flat(sc, sc.get("$defs", {})), "thinkingConfig": {"thinkingLevel": "low"}}}
+            "generationConfig": {"maxOutputTokens": 4000, "responseMimeType": "application/json", "responseJsonSchema": _flat(sc, sc.get("$defs", {})), "thinkingConfig": {"thinkingLevel": "minimal"}}}
     req = urllib.request.Request(f"https://generativelanguage.googleapis.com/v1beta/models/{model()}:generateContent", json.dumps(body).encode(), {"Content-Type": "application/json", "x-goog-api-key": os.environ["GEMINI_API_KEY"]})
     try:
-        with urllib.request.urlopen(req, timeout=25) as r: d = json.load(r)
+        with urllib.request.urlopen(req, timeout=LIMIT) as r: d = json.load(r)
     except urllib.error.HTTPError as e:
         try: why = json.load(e)["error"]["message"].splitlines()[0][:160]
         except Exception: why = "no details"
@@ -95,8 +111,8 @@ Topic ids: {topics}
 Risk ids: {risks}
 Pick two to four topics that this audience really watches, with the product's own topic as high. Put in avoid only what the manager rules out or what would clearly hurt this brand.
 product and audience are short noun phrases in the manager's words, lower case, without an article, or null. money_quote is the exact words they used for the budget, such as "₹10 lakh", or null if they gave none. Never work out or guess an amount."""
-    try: g = _ask(sys, text, Goal)
-    except Exception as e: log.warning("language model skipped, rules used: %s", str(e)[:200] or type(e).__name__); return None
+    try: g = ask(sys, text, Goal)
+    except Exception: return None
     q = _quoted(g.money_quote, text)
     return {"type": "goal", "product": g.product, "audience": g.audience, "topics": {t.id: W[t.importance] for t in g.topics}, "avoid": g.avoid, "money": money(q or U.profit_in(text)[1], bare=1000 if q else 10_000)}
 
@@ -117,10 +133,11 @@ Risk ids: {risks}
 
 Use answer for questions the actions don't cover. Write two to four short sentences, plain and direct, as a colleague would: answer first, then the reason, then the doubt if there is one. Say so when the sheet can't answer it.
 Every figure in an answer must be a slot from the sheet, written like {{{{budget}}}}. Don't write digits, rupee signs, percentages or number words yourself, and don't work out new figures. Creator names contain numbers, so write them as slots too. Flagged numbers are something to check, never an accusation. Prices are simulated. Use no markdown and no em dashes."""
-    base = f"PLAN SHEET (slot = value)\n{sheet}\n\nRECENT CONVERSATION\n{history or 'none'}\n\nMANAGER'S MESSAGE\n{text}"; extra = ""
-    for _ in range(2):
-        try: r = _ask(sys, base + extra, Reply)
-        except Exception as e: log.warning("language model skipped, rules used: %s", str(e)[:200] or type(e).__name__); return None
+    base = f"PLAN SHEET (slot = value)\n{sheet}\n\nRECENT CONVERSATION\n{history or 'none'}\n\nMANAGER'S MESSAGE\n{text}"; extra = ""; t0 = time.monotonic()
+    for turn in range(2):
+        if turn and time.monotonic() - t0 > 5: return None
+        try: r = ask(sys, base + extra, Reply)
+        except Exception: return None
         acts = [x for x in (_action(a, text, state) for a in r.actions) if x]
         bad = unsourced(r.answer, facts) if r.answer else []
         if not bad: return (acts, r.answer) if acts or r.answer else None

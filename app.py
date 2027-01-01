@@ -15,7 +15,7 @@ def may_use_llm(ip):
     """A public link must not be able to run up the bill. Past the limit the rules answer instead."""
     q, now = HITS[ip], time.time()
     while q and now - q[0] > 3600: q.popleft()
-    if len(q) >= PER_HOUR or not llm.ready(): return False
+    if len(q) >= PER_HOUR or not llm.ready() or llm.resting(): return False
     q.append(now); return True
 
 class State(BaseModel):
@@ -69,7 +69,7 @@ def turn(t: Turn, req: Request):
     if t.state is None:
         full = f"{t.goal}. {text}" if t.goal else text
         if not full: return JSONResponse({"error": "empty"}, 400)
-        g = (llm.goal(full, LABELS_T, LABELS_R) if may_use_llm(ip) else None) or U.goal(full)
+        g = U.sure_goal(full) or (llm.goal(full, LABELS_T, LABELS_R) if may_use_llm(ip) else None) or U.goal(full)
         tp = {k: v for k, v in g["topics"].items() if k in B.TOPIC}
         if not tp: return {"ask": "What are you launching, and who is it for?", "goal": full[:600]}
         if not g["money"]: return {"ask": "What can you spend in total?", "goal": full[:600]}
@@ -78,10 +78,13 @@ def turn(t: Turn, req: Request):
     s = t.state.clean(); p = B.plan_of(s); first = p; acts, answer, facts = None, None, {}
     if t.action: acts = [t.action]
     elif own := U.own_numbers(text, s): acts = own
+    elif sure := U.sure_reply(text, s): acts = sure
     elif may_use_llm(ip):
         sh, facts = sheet(s, p); r = llm.reply(text, s, sh, facts, "\n".join(h[:400] for h in t.history), LABELS_T, LABELS_R)
         if r: acts, answer = r
-    if acts is None: acts = U.reply(text, s)
+    if acts is None:
+        acts = U.reply(text, s)
+        if llm.ready() and llm.resting() and acts == [{"type": "other"}]: acts = [{"type": "busy"}]
     say, offers, compare = [], [], None; s["asking"] = None
     for a in acts[:4]:
         if a.get("type") in ("undo", "approve"): return {"do": a["type"]}
@@ -100,3 +103,7 @@ def health(): return {"ok": True, "language_model": llm.model() if llm.ready() e
 @app.get("/", include_in_schema=False)
 def home(): return FileResponse(PUB / "index.html")
 app.mount("/", StaticFiles(directory=PUB), name="public")
+
+if __name__ == "__main__":  # python app.py
+    import uvicorn
+    print("Open http://127.0.0.1:8000"); uvicorn.run(app, host="127.0.0.1", port=8000, timeout_keep_alive=120)

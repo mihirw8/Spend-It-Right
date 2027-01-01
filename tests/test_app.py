@@ -50,6 +50,8 @@ def test_undo_approve_and_nonsense():
 def test_bad_actions_do_not_break(act): a = start(); assert C.post("/api/turn", json={"text": "x", "state": a["state"], "action": act}).status_code == 200
 def test_no_handles_or_captions():
     assert not re.search(r"@|tiktok\.com|video_id|caption", C.post("/api/turn", json={"text": GOAL}).text)
+@pytest.fixture(autouse=True)
+def rested(monkeypatch): monkeypatch.setattr(llm, "_rest_until", 0.0)
 # language model path, with a stand-in client
 def fake(monkeypatch, *replies):
     it = iter(replies); monkeypatch.setattr(llm, "ready", lambda: True); monkeypatch.setattr(llm, "_ask", lambda *a: (_ for _ in ()).throw(x) if isinstance(x := next(it), Exception) else x)
@@ -78,7 +80,7 @@ def test_gemini_request_and_reply(monkeypatch):
     a = start(); monkeypatch.setenv("GEMINI_API_KEY", "k"); monkeypatch.delenv("LLM_PROVIDER", raising=False); sent = {}
     act = dict(type="budget", money_quote="₹6,00,000", money_change="set_to", creators=[], topics_mode=None, topics=[], risks=[])
     def urlopen(req, timeout): sent.update(json.loads(req.data), url=req.full_url); return io.BytesIO(json.dumps({"candidates": [{"finishReason": "STOP", "content": {"parts": [{"text": json.dumps({"actions": [act], "answer": None})}]}}]}).encode())
-    monkeypatch.setattr(llm.urllib.request, "urlopen", urlopen); r = tell(a, "Could we do it for ₹6,00,000 instead?")
+    monkeypatch.setattr(llm.urllib.request, "urlopen", urlopen); r = tell(a, "Could we do it for ₹6,00,000 instead, because finance asked?")
     assert r["state"]["budget"] == 6e5 and "gemini-3.5-flash-lite" in sent["url"]; assert not re.search(r"\$ref|\$defs|anyOf", json.dumps(sent["generationConfig"]))
 def test_gemini_limit_falls_back_to_rules(monkeypatch):
     import io, urllib.error
@@ -117,3 +119,15 @@ def test_compare_budgets_is_a_real_replan_and_changes_nothing():
 def test_trend_scout_shapes_the_ask_but_never_promises_views():
     a = start(); r = a["view"]["rows"]; assert all(x["tags"] for x in r) and "#beautyhacks" in r[0]["tags"]; seen = " ".join(say.plain(g["text"]) for x in r for g in x["agents"])
     assert "likely to rise" not in seen and "didn't add views" in seen; assert "chose rising hashtags for" in text(tell(a, "What did each agent change?")); assert "#beautyhacks" in text(tell(a, "Is skincare trending?"))
+def test_plain_requests_never_wait_for_the_model(monkeypatch):
+    monkeypatch.setattr(llm, "ready", lambda: True); monkeypatch.setattr(llm, "_ask", lambda *a: pytest.fail("asked the model"))
+    for g in U.EXAMPLES: assert C.post("/api/turn", json={"text": g}).json()["view"]["rows"]
+    a = start()
+    for q in ("Cut the budget to ₹6,00,000", "Why not the most followed one?", "Compare budgets", "Will it pay for itself?", "₹150", "What could go wrong?", "Make it safer", "What did each agent change?", "How sure are you?", "drop creator 903", "only gaming creators"): a = tell(a, q); assert "didn't follow" not in text(a), q
+def test_slow_model_is_cut_off_then_rested(monkeypatch):
+    import time
+    a = start(); n = []; monkeypatch.setattr(llm, "ready", lambda: True); monkeypatch.setattr(llm, "LIMIT", .2); monkeypatch.setattr(llm, "_ask", lambda *x: n.append(1) or time.sleep(1))
+    t = time.time(); assert "Spend ₹" in text(tell(a, "Explain this plan to my boss in two lines")) and time.time() - t < .9
+    assert "isn't answering" in text(tell(a, "Could a festival tie-in help us here?")) and len(n) == 1
+def test_unsure_goals_still_go_to_the_model(monkeypatch):
+    assert U.sure_goal("We're launching an office chair for students, ₹5 lakh") is None and U.sure_goal("We're launching a face wash for college students with ₹5 lakh")

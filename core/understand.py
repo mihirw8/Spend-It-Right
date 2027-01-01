@@ -122,7 +122,23 @@ def reply(text, state):
     if re.search(r"price|cost|rate|charge|expensive", t): return [{"type": "prices"}]
     if re.search(r"trend|topic|growing|popular", t) and "?" in t: return [{"type": "trends", "topics": topics_in(t)}]
     if re.search(r"suspicious|fake|bots?|audit|inflated|fraud", t): return [{"type": "audit"}]
+    if re.search(r"explain|summar|\bboss\b|in (?:one|two|a few) (?:lines?|sentences?)|short version", t): return [{"type": "summary"}]
     tp = topics_in(t)
     if tp and not re.search(r"^(what|how|why|who|when|is|are|can|could|does|do)\b", t):
         only = re.search(r"\b(only|just|focus|strictly|actually|instead)\b", t); return [{"type": "topics", "set" if only else "add": tp}]
     return [{"type": "other"}]
+
+# ---------- answering without waiting for a language model ----------
+EXAMPLES = {"We're launching a sunscreen for college students and we have ₹10 lakh.", "A budget gaming headset for students. We can spend ₹8 lakh, and nothing violent please.", "High-protein snack bars for working adults, ₹5 lakh."}
+def sure_goal(text):
+    """The rules' reading of a first message, but only when they recognise both the product and the audience."""
+    g = goal(text)
+    if not (g["topics"] and g["money"]): return None
+    if text.strip() in EXAMPLES: return g
+    return g if g["product"] and topics_in(g["product"]) and g["audience"] and topics_in(g["audience"]) else None
+def sure_reply(text, state):
+    """Short, plain requests the rules always read correctly. Anything longer or more open goes to the language model."""
+    if len(text.split()) > 9 or re.search(r"\b(explain|summar\w*|boss|write|email|pitch|should|better|instead of|because|if)\b", text, re.I): return None
+    A = reply(text, state)
+    if any(a["type"] == "other" for a in A) or (any(a["type"] == "topics" for a in A) and not re.search(r"\b(only|focus|creators?)\b", text, re.I)): return None
+    return A
