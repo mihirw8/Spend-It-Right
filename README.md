@@ -111,7 +111,7 @@ For a question, the planner first works out the facts, including a real re-plan 
 On Gemini's free tier, Google may use what you type to improve its products and people may read it, so don't enter confidential campaigns. Free limits are small and change often. On 1 January 2027 Groq's page listed 10 requests a minute, 100 a day and 8,000 tokens a minute for each model. The terminal says which model answered and why any was skipped. Google's terms don't allow the free tier for apps offered to users in the EEA, UK or Switzerland.
 
 ## Deploy
-Import the repository in Vercel and add `GROQ_API_KEY` and `GEMINI_API_KEY` under Environment Variables. `app.py` is the entry point and `public/` is served as static files. The service limits each address to 60 messages with a language model an hour, counted per running instance. With a paid key, also set a spend limit with the provider, because the link is public.
+Import the repository in Vercel and add `GROQ_API_KEY` and `GEMINI_API_KEY` under Environment Variables. Keep the detected FastAPI preset and the root folder. `app.py` is the entry point, and Vercel serves `public/` itself. After changing a key, redeploy. Open `/api/health` on the live link to see which models have a key. The service limits each address to 60 messages with a language model an hour, counted per running instance. With a paid key, also set a spend limit with the provider, because the link is public.
 
 ## How the code fits together
 ```

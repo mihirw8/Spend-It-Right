@@ -1,8 +1,8 @@
 """Web service. Stateless: the browser sends the plan's settings with each message, so any instance can answer."""
-import re, time, pathlib, collections
+import os, re, time, pathlib, collections
 from typing import Any, Dict, List, Literal, Optional
 from fastapi import FastAPI, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from core import brain as B, understand as U, business as G, cmo, llm
@@ -161,8 +161,8 @@ def outcome(a: Approved):
 @app.get("/api/health")
 def health(): return {"ok": True, "language_model": llm.model(), "models": [m for _, m in llm.candidates()], "data": B.META["version"], "placeholders": B.META.get("placeholders", [])}
 @app.get("/", include_in_schema=False)
-def home(): return FileResponse(PUB / "index.html")
-app.mount("/", StaticFiles(directory=PUB), name="public")
+def home(): return FileResponse(PUB / "index.html") if (PUB / "index.html").exists() else RedirectResponse("/index.html")
+if not os.getenv("VERCEL") and PUB.exists(): app.mount("/", StaticFiles(directory=PUB), name="public")  # Vercel serves public/ itself and may leave it out of the function
 
 if __name__ == "__main__":  # python app.py
     import socket, sys, uvicorn
