@@ -99,3 +99,18 @@ def test_summaries_give_the_range_and_explain_leftover_money(monkeypatch):
     assert text(tell(a, "Shorter please")).count(lo) == 1
     from app import finish
     for left, says in ((4000, "can't buy another post"), (90000, "no other post is worth its price")): assert says in finish("{{unspent}} is free.", {"totals": {**T, "unspent": left}}, {})
+def test_pays_for_itself_uses_only_the_managers_figures():
+    a = start(); b = tell(a, "Is it worth it?"); assert "won't guess" in text(b) and b["state"]["asking"] == "profit" and not b["view"]["worth"]
+    b = tell(b, "₹150"); assert b["state"]["profit"] == 150 and b["state"]["budget"] == a["state"]["budget"] and b["state"]["asking"] == "rate"
+    T = B.plan_of(b["state"])["totals"]; assert fmt.inr(-(-T["spent"] // 150))[1:] in text(b)
+    b = tell(b, "about 2"); assert b["state"]["rate"] == 2 and all(r["fair"] for r in b["view"]["rows"])
+    r, e = B.plan_of(b["state"])["picks"][0], b["view"]["rows"][0]["fair"]; assert e["over"] == (r["price_per_post"] > r["per_post"]["avg"] * 2 / 1000 * 150)
+    assert tell(b, "make it ₹6 lakh")["state"]["budget"] == 6e5
+def test_profit_and_order_rates_in_plain_words():
+    P = lambda t: U.profit_in(t)[0]; R = U.order_rate
+    assert P("we make ₹200 on each order") == 200 and P("our margin is 40% on a ₹500 bottle") == 200 and P("we have ₹10 lakh and make 150 per sale") == 150 and P("make the budget ₹6,00,000") is None and P("make it ₹6 lakh") is None
+    assert R("2 orders per 1,000 views") == 2 and R("1 in 500 views") == 2 and R("one order for every 2k views") == .5 and R("0.3% of views") == pytest.approx(3) and R("3", True) == 3 and R("cut 20%") is None
+    assert U.goal("We make ₹200 profit per order. Launching protein bars with ₹5 lakh")["money"] == 5e5
+def test_compare_budgets_is_a_real_replan_and_changes_nothing():
+    a = start(); b = tell(a, "Compare 6, 8 and 12 lakh"); c = {x["budget"]: x for x in b["compare"]}; assert set(c) == {6e5, 8e5, 1e6, 12e5} and b["state"]["budget"] == a["state"]["budget"]
+    assert c[6e5]["views"] == B.plan_of({**a["state"], "budget": 6e5})["totals"]["expected_views"]; assert len(tell(a, "Compare budgets")["compare"]) == 4

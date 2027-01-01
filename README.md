@@ -46,6 +46,7 @@ manager's words -> understand (language model, or rules) -> actions -> planner (
 ## Rules the code enforces
 - **The language model cannot invent a figure.** An answer containing a digit, rupee sign, percentage or number word outside a slot is rejected, retried once, then dropped.
 - **A budget must be the manager's own words.** The model quotes the amount; code checks the quote is in the message and does the arithmetic.
+- **Sales are never predicted.** "Will it pay for itself?" and the most a creator is worth paying use only the profit and order rate the manager gives. Until then the app asks, and shows neither.
 - **One question at most.** The app re-plans under each answer and asks only if at least a quarter of the budget would move.
 - **Later results stay out of planning.** `outcomes.json` is read only by `/api/outcome`, after approval.
 - **Unfinished agents are labelled** while `data.json` lists them under `meta.placeholders`.

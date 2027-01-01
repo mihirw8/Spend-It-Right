@@ -1,6 +1,6 @@
 """Web service. Stateless: the browser sends the plan's settings with each message, so any instance can answer."""
 import re, time, pathlib, collections
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -23,6 +23,7 @@ class State(BaseModel):
     topics: Dict[str, float] = {}; avoid: List[str] = []; budget: float = Field(ge=B.MIN_BUDGET, le=B.MAX_BUDGET)
     include: List[str] = Field([], max_length=60); exclude: List[str] = Field([], max_length=300); spread: bool = False; no_mega: bool = False
     max_price: Optional[float] = None; asked: bool = False; last: Optional[str] = None
+    profit: Optional[float] = Field(None, gt=0, le=1e7); rate: Optional[float] = Field(None, gt=0, le=1000); asking: Optional[Literal["profit", "rate"]] = None
     def clean(self):
         s = self.model_dump(); s["topics"] = {k: min(1, max(.05, v)) for k, v in s["topics"].items() if k in B.TOPIC}; s["avoid"] = [r for r in s["avoid"] if r in B.RISK]
         for k in ("include", "exclude"): s[k] = [i for i in s[k] if i in B.BY]
@@ -34,11 +35,12 @@ class Turn(BaseModel):
 LABELS_T = ", ".join(f"{k} ({v})" for k, v in B.TOPIC.items()); LABELS_R = ", ".join(f"{k} ({v})" for k, v in B.RISK.items())
 def sheet(s, p):
     """Everything the language model may mention, as named slots."""
-    T = p["totals"]; f = dict(budget=F(inr(s["budget"]), "you"), expected=F(num(T["expected_views"]), "model"), total_low=F(num(T["low"]), "model"), total_high=F(num(T["high"]), "model"), spent=F(inr(T["spent"]), "price"), held=F(inr(T["held"]), "price"), unspent=F(inr(T["unspent"]), "calc"), creators=F(T["creators"], "calc"), posts=F(T["posts"], "calc"))
+    T = p["totals"]; f = dict(budget=F(inr(s["budget"]), "you"), expected=F(num(T["expected_views"]), "model"), total_low=F(num(T["low"]), "model"), total_high=F(num(T["high"]), "model"), spent=F(inr(T["spent"]), "price"), held=F(inr(T["held"]), "price"), unspent=F(inr(T["unspent"]), "calc"), creators=F(T["creators"], "calc"), posts=F(T["posts"], "calc"), cost_per_1000=F(B.cpm(T["spent"], T["expected_views"]), "price"))
+    if s.get("profit"): f["profit_per_order"] = F(inr(s["profit"]), "you")
     L = [f"{k} = {v['v']}" for k, v in f.items()]
     def add(r, where):
         i = r["id"]; c = B.BY[i]; x = r["per_post"]; g = {"name": F(B.name(i, s["topics"]), "data"), "price": F(inr(r["price_per_post"]), "price"), "typical": F(num(x["mid"]), "model"), "low": F(num(x["low"]), "model"), "high": F(num(x["high"]), "model"), "planned": F(num(x["avg"]), "model"), "usual": F(num(c["usual"]), "data"), "followers": F(num(c["followers"]), "data"), "fit": F(pct(r["fit"]), "data")}
-        if "amount" in r: g["amount"] = F(inr(r["amount"]), "price"); g["total_views"] = F(num(r["expected_views"]), "model")
+        if "amount" in r: g["amount"] = F(inr(r["amount"]), "price"); g["total_views"] = F(num(r["expected_views"]), "model"); g["cost_per_1000"] = F(B.cpm(r["amount"], r["expected_views"]), "price")
         for k, v in g.items(): f[f"{i}_{k}"] = v
         L.append(f"[{where}] " + "; ".join(f"{i}_{k} = {v['v']}" for k, v in g.items()) + ("; numbers flagged: " + " ".join(z["text"] for z in r["audit"]["flags"]) if r["audit"]["flags"] else ""))
     for r in p["picks"][:25]: add(r, r["decision"])
@@ -72,21 +74,22 @@ def turn(t: Turn, req: Request):
         if not tp: return {"ask": "What are you launching, and who is it for?", "goal": full[:600]}
         if not g["money"]: return {"ask": "What can you spend in total?", "goal": full[:600]}
         if not B.MIN_BUDGET <= g["money"] <= B.MAX_BUDGET: return {"ask": f"I can plan for anything from {inr(B.MIN_BUDGET)} to {inr(B.MAX_BUDGET)}. What can you spend?", "goal": full[:600]}
-        g["topics"] = tp; s = B.new_state(full, g); p = B.plan_of(s); return out(s, p)
+        g["topics"] = tp; g["profit"] = U.profit_in(full)[0]; s = B.new_state(full, g); p = B.plan_of(s); return out(s, p)
     s = t.state.clean(); p = B.plan_of(s); first = p; acts, answer, facts = None, None, {}
     if t.action: acts = [t.action]
+    elif own := U.own_numbers(text, s): acts = own
     elif may_use_llm(ip):
         sh, facts = sheet(s, p); r = llm.reply(text, s, sh, facts, "\n".join(h[:400] for h in t.history), LABELS_T, LABELS_R)
         if r: acts, answer = r
     if acts is None: acts = U.reply(text, s)
-    say, offers = [], []
+    say, offers, compare = [], [], None; s["asking"] = None
     for a in acts[:4]:
         if a.get("type") in ("undo", "approve"): return {"do": a["type"]}
         try: s, tx, f, offers, p = B.act(a, s, p)
         except (KeyError, TypeError, ValueError, AttributeError): s, tx, f, offers, p = B.act({"type": "other"}, s, p)
-        say += ([{"t": " "}] if say else []) + render(tx, f)
+        compare = f.pop("_compare", None) or compare; say += ([{"t": " "}] if say else []) + render(tx, f)
     if answer and p is first: say += ([{"t": " "}] if say else []) + render(finish(answer, p, facts), facts)  # after a change its figures would be the old plan's
-    return out(s, p, first, say, offers)
+    return out(s, p, first, say, offers, compare=compare)
 
 @app.post("/api/outcome")
 def outcome(s: State):

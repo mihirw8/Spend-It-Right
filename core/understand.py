@@ -34,11 +34,51 @@ def ids_in(t):
     found = re.findall(r"\bC-?(\d{1,4})\b", t, re.I)
     for m in re.finditer(r"\bcreators?\s+((?:(?:and|,|&|number)?\s*\d{1,4}\b(?!,?\d|\s*(?:k\b|lakh|%))\s*)+)", t, re.I): found += re.findall(r"\d+", m[1])
     return list(dict.fromkeys(f"C{int(x):04d}" for x in found))
+_ORDER = r"orders?|sales?|units?|bottles?|packs?|pieces?|items?|customers?|tubes?|boxes|box|one sold"
+def profit_in(text):
+    """Profit per order in the manager's own rupees, and the message with that clause removed. Never guessed."""
+    parts = re.split(r"((?<!\d)[.;,?!]|[.;,?!](?!\d)|\band\b)", text or "")
+    for i, c in enumerate(parts):
+        if not re.search(r"\b(?:profits?|margins?|make|earn|clear)\b", c, re.I) or re.search(r"\bviews?\b|\bbudget\b", c, re.I): continue
+        if not re.search(rf"\b(?:{_ORDER})\b", c, re.I) and not re.search(r"\b(?:profit|margin)\b", c, re.I): continue
+        p = percent(c); v = money(re.sub(r"\d+(?:\.\d+)?\s*(?:%|per ?cent)", " ", c, flags=re.I), bare=1)
+        if v: return v * p if p else v, "".join(parts[:i] + parts[i + 1:])
+    return None, text
+_N = r"(\d[\d,]*(?:\.\d+)?)\s*(k|thousand|lakhs?|million|m)?"
+def _n(a, u): return float(a.replace(",", "")) * {"k": 1e3, "t": 1e3, "l": 1e5, "m": 1e6}.get((u or " ")[0].lower(), 1)
+def order_rate(text, asked=False):
+    """Orders per thousand views, from "2 orders per 1,000 views", "1 in 500 views" or "0.2% of views"."""
+    t = re.sub(r"\b(?:an|one) (?=order|sale|in\b)", "1 ", (text or "").lower()); t = re.sub(r"\b(?:a|one) (?=thousand|lakh|million)", "1 ", t); t = re.sub(r"(?<!\d )\bthousand", "1 thousand", t)
+    m = re.search(rf"{_N}\s*(?:orders?|sales?|buyers?)?\s*(?:per|from|for|in|on|out of|every|each)\s*(?:every|each)?\s*{_N}\s*(?:views?|viewers?|people)", t)
+    if m: d = _n(m[3], m[4]); return _n(m[1], m[2]) / d * 1000 if d else None
+    p = percent(t)
+    if p and (asked or re.search(r"views?|viewers?|conver", t)): return p * 1000
+    m = re.search(rf"^\D{{0,20}}{_N}\D{{0,20}}$", t) if asked else None
+    return _n(m[1], m[2]) if m else None
+def amounts(text):
+    """Every budget named in a comparison. "6, 8 and 12 lakh" shares its unit."""
+    out, unit = [], 1
+    for m in reversed(list(re.finditer(r"(₹|rs\.?)?\s*(\d[\d,]*(?:\.\d+)?)\s*(crores?|lakhs?|lacs?|k\b|thousand)?", text or "", re.I))):
+        if m[3]: unit = {"c": 1e7, "l": 1e5, "k": 1e3, "t": 1e3}[m[3][0].lower()]
+        v = float(m[2].rstrip(",").replace(",", "")); out.append(v if v >= 10_000 else v * unit)
+    return sorted({x for x in out if x >= 10_000})
+PAYS = r"break.?even|pay(?:s|ing)? (?:for itself|off|back)|worth (?:it|the money|spending)|\broi\b|return on|profitab|how many (?:orders|sales)"
+FAIR = r"(?:most|max\w*|highest|how much) .*\bpay\b|fair (?:fee|price|rate)|overpay|too much for (?:them|him|her)|worth paying"
+def own_numbers(text, state):
+    """Profit and order rates are read by rules before any language model, so they can't be mistaken for a budget."""
+    asked = state.get("asking"); A = []; v, rest = profit_in(text)
+    if v: A.append({"type": "worth", "profit": v})
+    r = order_rate(rest, asked == "rate")
+    if r: A.append({"type": "rate", "rate": r}); rest = ""
+    short = len(text) < 40 and not re.search(r"budget|spend|cut|lakh|crore|creator", text, re.I)
+    if not A and asked == "profit" and short and money(text, bare=1): return [{"type": "worth", "profit": money(text, bare=1)}]
+    if A and len(rest.strip()) > 6: A += [a for a in reply(rest, {**state, "asking": None}) if a["type"] not in ("other", "worth")]
+    return sorted(A, key=lambda a: a["type"] in ("worth", "rate")) or None  # weigh up the plan after any change to it
 def caution(topics): return list(dict.fromkeys(r for k in topics for r in CAUTION.get(k, [])))
 
 def goal(text):
     """First message: what is being launched, for whom, for how much."""
-    neg = re.search(rf"\b{NO}\b(.*)$", text, re.I); pos = text[:neg.start()] if neg else text
+    _, text = profit_in(text); neg = re.search(rf"\b{NO}\b(.*)$", text, re.I); pos = text[:neg.start()] if neg else text
     tp = topics_in(pos); m = re.search(r"launch\w*\s+(?:of\s+)?(?:a|an|our|my|the|new|some)*\s*([\w\- ]{3,40}?)\s+(?:for|to|aimed|and|with|in|at|,|\.)", text, re.I)
     who = re.search(r"\b(?:for|to|reach\w*|aimed at|target\w*)\s+((?!₹|rs|\d|a |our )[a-z][\w\- ]{2,40}?)(?=\s+(?:and|with|who|on|in|we|for|using|budget)\b|[,.;]|$)", text, re.I)
     return {"type": "goal", "product": m[1].strip() if m else None, "audience": who[1].strip() if who else None, "topics": tp, "avoid": risks_in(neg[1]) if neg else [], "money": money(text)}
@@ -56,6 +96,10 @@ def reply(text, state):
     if ids and re.search(r"\b(drop|remove|without|exclude|take out|don'?t (?:want|like|use)|cut|not)\b", t): return [{"type": "exclude", "ids": ids}]
     if ids and re.search(r"\b(add|include|put|use|back|want|keep)\b", t): return [{"type": "include", "ids": ids}]
     p = percent(t); m = money(t); B = state["budget"]
+    if re.search(FAIR, t): return [{"type": "fair_fee", "ids": ids}]
+    if re.search(PAYS, t): return [{"type": "worth"}]
+    if re.search(r"compar\w*.*(?:budget|lakh|amount|spend)|(?:other|different) budgets?|what (?:would|could|can|will|does|do) .*(?:get|buy|give|bring)", t) and (m or "budget" in t): return [{"type": "budgets", "amounts": amounts(t)}]
+    if re.search(r"per (?:1,?000|thousand|view)|\bcpm\b|cost (?:of|per) (?:a |each )?view|cheapest|best value|value for money", t): return [{"type": "cost"}]
     if re.search(r"\bhalve|\bhalf\b", t) and not m: A.append({"type": "budget", "money": B / 2})
     elif re.search(r"\bdouble\b", t): A.append({"type": "budget", "money": B * 2})
     elif p and re.search(r"budget|spend|cut|reduce|increase|raise|less|more", t) and not re.search(r"each|one creator|per creator|any creator", t):

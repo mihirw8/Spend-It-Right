@@ -1,5 +1,5 @@
 """The colleague: keeps the brief, calls the engine, and explains what changed. No language model in this file and no figure typed by hand."""
-import json, pathlib, sys
+import json, math, pathlib, sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "engine"))
 from spendright.plan import load, make_plan, compare, why_not as engine_why_not, most_followed_plan, fit as engine_fit
@@ -52,6 +52,25 @@ def _fill(x, f, flags):
     """render(), with the Auditor's own sentences put in whole."""
     if "{{flag}}" not in x: return render(x, f)
     return [g for z in flags for g in tag(z["text"] + " ", "data")] + render(x.replace("{{flag}} ", ""), f)
+def plainnum(n): return inr(n)[1:]
+def about(n):
+    """Three figures are as exact as a forecast deserves."""
+    d = 10 ** max(0, len(str(int(abs(n)))) - 3); return round(n / d) * d
+def cpm(cost, views): return inr(cost / views * 1000) if views else "n/a"
+def fair(r, s):
+    """The most a post is worth paying for: planned views x the manager's own order rate x their own profit."""
+    return r["per_post"]["avg"] * s["rate"] / 1000 * s["profit"] if s.get("rate") and s.get("profit") else None
+def worth(s, plan):
+    """In up to three parts: orders needed, how that compares with views, and the result at the manager's order rate.
+    Does the plan pay for itself? Uses only the manager's figures and the plan. Sales are never predicted."""
+    T = plan["totals"]; cost, v = T["spent"], T["expected_views"]; need = math.ceil(cost / s["profit"])
+    f = dict(pr=F(inr(s["profit"]), "you"), need=F(plainnum(need), "calc"), cost=F(inr(cost), "price"), per=F(plainnum(about(v / need)), "calc"), pl=F(plainnum(about(T["low"] / need)), "calc"), v=F(num(v), "model"))
+    t = "At {{pr}} profit an order, this plan needs {{need}} orders to cover its {{cost}}."; t2 = " That's one order for every {{per}} views if it gets the {{v}} I expect, or one for every {{pl}} if it lands at the low end."
+    if s.get("rate"):
+        k = s["rate"] / 1000; gap = v * k * s["profit"] - cost
+        f.update(r=F(f"{s['rate']:.3g}", "you"), got=F(plainnum(about(v * k)), "calc"), gl=F(plainnum(about(T["low"] * k)), "calc"), gh=F(plainnum(about(T["high"] * k)), "calc"), gap=F(inr(about(abs(gap))), "calc"), nr=F(f"{need / max(1, v) * 1000:.2g}", "calc"))
+        return [t, t2, " At your {{r}} orders per thousand views, that's about {{got}} orders, anywhere from {{gl}} to {{gh}}. " + ("It covers its cost with {{gap}} left over." if gap >= 0 else "It falls {{gap}} short, so these orders alone wouldn't pay for it. You'd need {{nr}} per thousand.")], f
+    return [t, t2], f
 def row(r, s):
     c = BY[r["id"]]; p = r["per_post"]; codes = {x["code"]: x["values"] for x in r["reasons"]}; t = main_topic(c, s["topics"])
     f = dict(avg=F(num(p["avg"]), "model"), mid=F(num(p["mid"]), "model"), low=F(num(p["low"]), "model"), high=F(num(p["high"]), "model"), usual=F(num(r["usual"]), "data"),
@@ -79,9 +98,13 @@ def row(r, s):
         ("Trust and fit", "Campaign Auditor", audit + f" {{{{fit}}}} of recent posts are about {topic}.")]
     stop = ("If the first post gets fewer than {{low}} views by day {{day}}, " + ("stop there and " if r["posts"] > 1 or r["held"] else "") + "" + ("move the {{held}} I'm holding to the next creator in line." if r["held"] else "don't book the next one." if r["posts"] > 1 else "don't book them again."))
     return dict(id=r["id"], name=name(r["id"], s["topics"]), decision=r["decision"], posts=r["posts"], amount=r["amount"], held=r["held"], amount_text=inr(r["amount"]), held_text=inr(r["held"]),
-        followers=num(r["followers"]), views=num(r["expected_views"]), share=(r["amount"] + r["held"]) / s["budget"], topic=t, asked=r["id"] in s["include"],
+        followers=num(r["followers"]), views=num(r["expected_views"]), cpm=cpm(r["amount"], r["expected_views"]), fair=_fair(r, s, f), share=(r["amount"] + r["held"]) / s["budget"], topic=t, asked=r["id"] in s["include"],
         why=render(why, f), doubt=render(doubt, f) if doubt else None, agents=[dict(label=a, agent=b, text=_fill(x, f, flags)) for a, b, x in agents], flag=[g for x in flags for g in tag(x["text"] + " ", "data")], stop=render(stop, f), flagged=bool(flags))
 
+def _all(w): return render("".join(w[0]), w[1])
+def _fair(r, s, f):
+    x = fair(r, s)
+    return None if x is None else dict(over=r["price_per_post"] > x, text=render("At your order rate, a post is worth up to {{x}} to you. Theirs costs {{price}}.", {**f, "x": F(inr(about(x)), "calc")}))
 def biggest_left_out(s, plan):
     got = {r["id"] for r in plan["picks"]}
     c = [c for c in DATA["creators"] if c["id"] not in got and c["id"] not in s["exclude"] and engine_fit(c, s["topics"]) >= .15]
@@ -140,9 +163,13 @@ def reading(s):
 def view(s, plan):
     T = plan["totals"]; n = T["creators"]; pilots = sum(r["decision"] == "pilot" for r in plan["picks"])
     f = dict(n=F(count(n, "creator"), "calc"), v=F(num(T["expected_views"]), "model"), lo=F(num(T["low"]), "model"), hi=F(num(T["high"]), "model"), held=F(inr(T["held"]), "price"), p=F(pilots, "calc"), sp=F(inr(T["spent"]), "price"), left=F(inr(T["unspent"]), "calc"))
+    hold = (" {{held}} stays on hold until the trial post reports." if T["held"] else "") + (" I'd leave {{left}} unspent, because nobody else who fits would earn enough views for it." if T["unspent"] > .05 * s["budget"] else "")
     return dict(reading=reading(s), budget=s["budget"], budget_text=inr(s["budget"]),
         head=render("Back {{n}} and expect about {{v}} views.", f) if n else render("No creator fits this brief yet.", {}),
-        sub=render("The real total should land between {{lo}} and {{hi}} eight times in ten, counted seven days after each post." + (" {{held}} stays on hold until the trial post reports." if T["held"] else "") + (" I'd leave {{left}} unspent, because nobody else who fits would earn enough views for it." if T["unspent"] > .05 * s["budget"] else ""), f) if n else render("Try a wider topic, a bigger budget, or fewer things to avoid.", {}),
+        sub=render("The real total should land between {{lo}} and {{hi}} eight times in ten, counted seven days after each post." + hold, f) if n else render("Try a wider topic, a bigger budget, or fewer things to avoid.", {}),
+        under=render("The real total should land in this range eight times in ten, counted seven days after each post." + hold, f) if n else None,
+        range=dict(low=T["low"], mid=T["expected_views"], high=T["high"], low_t=render("{{lo}}", f), mid_t=render("{{v}}", f), high_t=render("{{hi}}", f)) if n else None,
+        worth=_all(worth(s, plan)) if s.get("profit") and n else None, cpm=cpm(T["spent"], T["expected_views"]),
         rows=[row(r, s) for r in plan["picks"]], held=T["held"], held_text=inr(T["held"]), unspent=T["unspent"], unspent_text=inr(T["unspent"]), spent_text=inr(T["spent"]), expected=T["expected_views"],
         left_out=left_out(s, plan), risks=risks(s, plan), question=question(s, plan), few="fewer_than_min_creators" in plan["warnings"] and n > 0,
         plan_date=plan["plan_date"], placeholders=META.get("placeholders", []), can_replay=(ROOT / "engine" / "outcomes.json").exists(), tests=[dict(title=c["title"], text=tag(c["text"], "test")) for c in (EVIDENCE or {}).get("checks", [])], test_dates=(EVIDENCE or {}).get("test_dates"))
@@ -157,7 +184,7 @@ def changes(old, new, s):
 def new_state(text, a):
     tp = {k: v for k, v in (a.get("topics") or {}).items() if k in TOPIC}
     av = [r for r in dict.fromkeys((a.get("avoid") or []) + U.caution(tp)) if r in RISK]
-    return dict(text=text[:600], product=a.get("product"), audience=a.get("audience"), topics=tp, avoid=av, budget=float(a["money"]), include=[], exclude=[], spread=False, no_mega=False, max_price=None, asked=False, last=None)
+    return dict(text=text[:600], product=a.get("product"), audience=a.get("audience"), topics=tp, avoid=av, budget=float(a["money"]), include=[], exclude=[], spread=False, no_mega=False, max_price=None, asked=False, last=None, profit=a.get("profit"), rate=None, asking=None)
 
 def _delta(old, new, s):
     """What moved, in one or two sentences, for any re-plan."""
@@ -189,6 +216,42 @@ def act(a, s, plan):
         if m < old and ov:
             f.update(bc=F(pct(1 - m / old), "calc"), vc=F(pct(max(0, 1 - nv / ov)), "calc")); tailtxt = " So {{bc}} less money costs {{vc}} of the views" + (", because the weakest value went first." if 1 - nv / ov < 1 - m / old - .02 else ". The strongest creators are also the dearest, so they had to be trimmed too." if 1 - nv / ov >= 1 - m / old else ".")
         return s, lead + t + tailtxt, f, [], new
+    if k in ("worth", "rate", "fair_fee"):
+        if a.get("profit"): s["profit"] = float(a["profit"])
+        if a.get("rate"): s["rate"] = float(a["rate"])
+        if not plan["picks"]: return same("There's nobody in the plan yet, so there's nothing to weigh up.")
+        if not s.get("profit"): s["asking"] = "profit"; return same("I can work that out, but I won't guess your sales. How many rupees of profit do you make on one order, after your costs?")
+        if s["profit"] < 1 or s["profit"] > 1e7: s["profit"] = None; s["asking"] = "profit"; return same("That doesn't look like the profit on one order. What is it in rupees?")
+        if s.get("rate") and not .001 <= s["rate"] <= 1000: s["rate"] = None
+        if not s.get("rate"):
+            s["asking"] = "rate"; more = " About how many orders do you get from a thousand views? Use an old campaign if you have one, and I'll work out the most each creator is worth paying."
+            t, f = worth(s, plan); return same(("".join(t) if k != "fair_fee" else "I have your profit.") + more, f)
+        if k == "fair_fee" and a.get("ids"):
+            i = a["ids"][0]; r = next((r for r in plan["picks"] if r["id"] == i), None); c = BY.get(i)
+            if not c: return same("I can't find that creator. Check the number in their name.")
+            x = fair(r or {"per_post": c["pred"]}, s); pr = c["price"]; s["last"] = i
+            return same(f"At most {{{{x}}}} a post for {nm(i)}. That's my {{{{v}}}} planned views at your {{{{r}}}} orders per thousand and {{{{p}}}} profit. Their simulated price is {{{{c}}}}, so " + ("they're worth it on those figures." if pr <= x else "I'd bargain or pass."), dict(x=F(inr(about(x)), "calc"), v=F(num((r or {"per_post": c["pred"]})["per_post"]["avg"]), "model"), r=F(f"{s['rate']:.3g}", "you"), p=F(inr(s["profit"]), "you"), c=F(inr(pr), "price")))
+        over = [r for r in plan["picks"] if r["price_per_post"] > fair(r, s)]; t, f = worth(s, plan); f.update(o=F(f"{len(over)} of {len(plan['picks'])}", "calc"))
+        tail = " {{o}} creators cost more than that makes back. Open any creator to see the most they're worth paying." if over else " Every creator costs less than they should bring back. Open any of them to see the most they're worth paying."
+        return same((t[2].strip() if k == "rate" else t[0] + t[2]) + tail, f)
+    if k == "cost":
+        if not plan["picks"]: return same("There's nobody in the plan yet.")
+        R = sorted(plan["picks"], key=lambda r: r["amount"] / max(1, r["expected_views"])); T = plan["totals"]; one = lambda r: F(cpm(r["amount"], r["expected_views"]), "price")
+        return same("The plan pays about {{all}} for every thousand views, at simulated prices." + (f" {nm(R[0]['id'])} is the best value at {{{{a}}}}, and {nm(R[-1]['id'])} the dearest at {{{{b}}}}." if len(R) > 1 else ""), dict(all=F(cpm(T["spent"], T["expected_views"]), "price"), a=one(R[0]), b=one(R[-1])))
+    if k == "budgets":
+        B0 = s["budget"]; step = 100_000 if B0 >= 500_000 else 10_000 if B0 >= 50_000 else 5_000
+        want = [float(x) for x in a.get("amounts") or [] if MIN_BUDGET <= x <= MAX_BUDGET and x != B0][:4] or [max(MIN_BUDGET, round(B0 * m / step) * step) for m in (.6, .8, 1.2)]
+        L = []
+        for b in sorted({B0, *want}):
+            p = plan if b == B0 else plan_of({**s, "budget": b}); T = p["totals"]
+            L.append(dict(budget=b, text=inr(b), views=T["expected_views"], low=T["low"], high=T["high"], views_t=num(T["expected_views"]), low_t=num(T["low"]), high_t=num(T["high"]), cpm=cpm(T["spent"], T["expected_views"]), creators=T["creators"], spent=T["spent"], now=b == B0))
+        a1, b1 = L[-2], L[-1]; dv, dc = b1["views"] - a1["views"], b1["spent"] - a1["spent"]
+        f = dict(_compare=L, x=F(a1["text"], "calc"), y=F(b1["text"], "calc"), dv=F(num(abs(dv)), "model"), m=F(cpm(dc, dv) if dv > 0 else "", "calc"), c=F(a1["cpm"], "calc"))
+        if dv <= .01 * max(1, a1["views"]): t = "I planned each of these from scratch. Going from {{x}} to {{y}} adds almost nothing, so I'd keep the difference."
+        else:
+            x = dc / dv / (a1["spent"] / max(1, a1["views"]))
+            t = "I planned each of these from scratch. Going from {{x}} to {{y}} adds about {{dv}} views, at {{m}} per thousand. Before that you pay {{c}}, so " + ("the extra money buys less." if x > 1.15 else "the extra money works even harder." if x < .87 else "the extra money works about as hard.")
+        return same(t, f)
     if k == "why_not":
         cid = _find(a.get("who"), s, plan)
         if not cid: return same("I can't find that creator. Use the number in their name, or ask about the biggest one I left out.")

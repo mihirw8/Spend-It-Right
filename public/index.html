@@ -23,10 +23,10 @@
   </form>
 </main>
 <div id="work" hidden>
-  <header><button id="fresh" class="quiet">New plan</button><span id="saved" role="status"></span><button id="undo" class="quiet" disabled>Undo</button><button id="approve">Approve plan</button></header>
+  <header><span class="mark">Spend It Right</span><button id="fresh" class="quiet">New plan</button><span id="saved" role="status"></span><button id="undo" class="quiet" disabled>Undo</button><button id="approve">Approve plan</button></header>
   <main id="plan" aria-live="off"></main>
   <section id="dock" aria-label="Talk to your planner">
-    <div id="reply" role="status" hidden></div>
+    <div id="log" role="log" aria-label="Conversation"></div>
     <div id="chips"></div>
     <form id="say"><label class="sr" for="say-text">Ask or change anything</label><input id="say-text" maxlength="600" autocomplete="off" placeholder="Ask or change anything"><button type="submit">Send</button></form>
   </section>

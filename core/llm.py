@@ -9,6 +9,7 @@ from typing import List, Literal, Optional
 from pydantic import BaseModel
 from core.fmt import money, percent
 from core.say import unsourced
+from core import understand as U
 
 log = logging.getLogger("uvicorn.error"); _client = None
 ENV = pathlib.Path(__file__).resolve().parent.parent / ".env"
@@ -33,7 +34,7 @@ class Topic(BaseModel):
     id: str
     importance: Literal["high", "medium", "low"]
 class Action(BaseModel):
-    type: Literal["budget", "why_not", "why", "include", "exclude", "topics", "avoid", "allow", "spread_wider", "bet_bigger", "no_mega", "max_price", "keep", "agents", "undo", "approve"]
+    type: Literal["budget", "why_not", "why", "include", "exclude", "topics", "avoid", "allow", "spread_wider", "bet_bigger", "no_mega", "max_price", "keep", "agents", "pays_for_itself", "fair_fee", "compare_budgets", "cost_per_view", "undo", "approve"]
     money_quote: Optional[str]
     money_change: Optional[Literal["set_to", "add", "subtract", "halve", "double"]]
     creators: List[str]
@@ -97,7 +98,7 @@ product and audience are short noun phrases in the manager's words, lower case, 
     try: g = _ask(sys, text, Goal)
     except Exception as e: log.warning("language model skipped, rules used: %s", str(e)[:200] or type(e).__name__); return None
     q = _quoted(g.money_quote, text)
-    return {"type": "goal", "product": g.product, "audience": g.audience, "topics": {t.id: W[t.importance] for t in g.topics}, "avoid": g.avoid, "money": money(q or text, bare=1000 if q else 10_000)}
+    return {"type": "goal", "product": g.product, "audience": g.audience, "topics": {t.id: W[t.importance] for t in g.topics}, "avoid": g.avoid, "money": money(q or U.profit_in(text)[1], bare=1000 if q else 10_000)}
 
 def reply(text, state, sheet, facts, history, topics, risks):
     """Returns (actions, answer) or None. answer is text with {{slots}} that has passed the no-invented-figures check."""
@@ -109,6 +110,7 @@ Actions change the plan or open a prepared explanation. Our planner does the ari
 - include, exclude: creators by id. "Them" means {state.get('last') or 'nobody yet'}.
 - topics: what creators post about. avoid, allow: risk ids to rule out or permit.
 - spread_wider, bet_bigger: less or more money on each creator. no_mega: no creators above a million followers. max_price: a limit per post, in money_quote.
+- pays_for_itself: whether the plan is worth it, break-even, return, or orders needed. fair_fee: the most a creator is worth paying, with ids if named. compare_budgets: what other budgets would buy, without changing the budget. cost_per_view: cost per view or best value.
 - keep: they are happy with the current choice. agents: what each agent changed or where they disagreed. undo. approve: only when they clearly sign off the plan.
 Topic ids: {topics}
 Risk ids: {risks}
@@ -146,4 +148,8 @@ def _action(a, text, state):
         return {"type": k, "remove": list(t)} if a.topics_mode == "remove" else {"type": k, "set" if a.topics_mode == "replace" else "add": t} if t else None
     if k in ("avoid", "allow"): return {"type": k, "risks": a.risks} if a.risks else None
     if k in ("spread_wider", "bet_bigger"): return {"type": "spread", "on": k == "spread_wider"}
+    if k == "pays_for_itself": return {"type": "worth"}
+    if k == "fair_fee": return {"type": k, "ids": a.creators}
+    if k == "compare_budgets": return {"type": "budgets", "amounts": U.amounts(text)}
+    if k == "cost_per_view": return {"type": "cost"}
     return {"type": k}
