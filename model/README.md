@@ -25,6 +25,7 @@ Known gaps: follower counts are missing from 24 November to 1 December 2024 and 
 | `trend.py`, `trend_groups.py` | Trend Scout: which hashtags and broad topics will grow over four weeks |
 | `trend_tags.py` | Trend Scout in the plan: which rising hashtags to ask each creator for, tested against the ones they use most |
 | `trend_views.py` | Checks whether rising hashtags raise views. They do not |
+| `test_saves.py` | Checks whether saves per view would improve the model. They do not, so it leaves them out |
 | `auditor.py` | Campaign Auditor: sudden bursts, missing stretches, off-topic posts |
 | `planfeat.py`, `plan_model.py` | Influencer Intel on a planning date, before captions exist |
 | `policy.py`, `final_plan_test.py` | Chooses planner rules on October to December plans, tests on January and February |

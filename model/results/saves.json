@@ -1,0 +1,28 @@
+{
+ "posts": 242576,
+ "error_without": 0.6019706829458655,
+ "error_with": 0.6019731512804509,
+ "gain_ci": [
+  -0.00030962505074288716,
+  0.00036939107314140347
+ ],
+ "folds_better": 2,
+ "plan_error_without": 0.594637882809966,
+ "plans_all_without": [
+  60.4,
+  4.88
+ ],
+ "plans_fit_without": [
+  31.2,
+  1.76
+ ],
+ "plan_error_with": 0.5945123365239712,
+ "plans_all_with": [
+  64.2,
+  5.27
+ ],
+ "plans_fit_with": [
+  30.2,
+  1.77
+ ]
+}
