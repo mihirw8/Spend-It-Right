@@ -1,5 +1,5 @@
 """The colleague: keeps the brief, calls the engine, and explains what changed. No language model in this file and no figure typed by hand."""
-import json, math, pathlib, sys
+import json, math, pathlib, re, sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "engine"))
 from spendright.plan import load, make_plan, compare, why_not as engine_why_not, most_followed_plan, fit as engine_fit
@@ -16,6 +16,7 @@ def _opt(name):
     p = ROOT / "engine" / name
     return json.loads(p.read_text(encoding="utf-8")) if p.exists() else None
 EVIDENCE = _opt("evidence.json"); _OUT = None
+for _c in (EVIDENCE or {}).get("checks", []): _c["text"] = re.sub(r"₹([\d,]+\d)", lambda m: inr(int(m[1].replace(",", ""))), _c["text"])  # lakh grouping, like the rest of the page
 CHEAPEST = min(c["price"] for c in DATA["creators"])
 def outcomes():
     """Real later results. Read only after approval, never while planning."""
@@ -325,6 +326,41 @@ def act(a, s, plan):
         T = plan["totals"]; r = max(plan["picks"], key=lambda r: r["amount"])
         return same("Spend {{sp}} on {{n}} and expect about {{v}} views, with {{lo}} to {{hi}} as the realistic range." + (" {{held}} stays back until a trial post reports." if T["held"] else "") + f" The biggest bet is {nm(r['id'])}, at {{{{a}}}}. Prices are simulated.", dict(sp=F(inr(T["spent"]), "price"), n=F(count(T["creators"], "creator"), "calc"), v=F(num(T["expected_views"]), "model"), lo=F(num(T["low"]), "model"), hi=F(num(T["high"]), "model"), held=F(inr(T["held"]), "price"), a=F(inr(r["amount"]), "price")))
     if k == "busy": return same("That one needs the language model, and it isn't answering right now. Try again in a minute. Budget changes, \"why not\" questions and risks still work straight away.")
+    if k == "duo":
+        ids = [i for i in dict.fromkeys(a.get("ids") or []) if i in BY][:2]
+        if len(ids) < 2: return same("Name two creators by the numbers in their names, and I'll put them side by side.")
+        s["last"] = ids[1]; got = {r["id"]: r for r in plan["picks"]}; C = [BY[i] for i in ids]; P = [c["pred"] for c in C]; fits = [engine_fit(c, s["topics"]) for c in C]
+        hit = [[r for r in s["avoid"] if c["risks"].get(r, 0) >= META.get("risk_share", .1)] for c in C]; per = [c["price"] / max(1, p["avg"]) for c, p in zip(C, P)]
+        cell = lambda v, src: [F(v, src)]; words = lambda t: [dict(t=t)]
+        rows = [("Planned views a post", [cell(num(p["avg"]), "model") for p in P]), ("Likely range", [[F(num(p["low"]), "model"), dict(t=" to "), F(num(p["high"]), "model")] for p in P]), ("Their usual", [cell(num(c["usual"]), "data") for c in C]),
+                ("Price a post", [cell(inr(c["price"]), "price") for c in C]), ("Per 1,000 views", [cell(cpm(c["price"], p["avg"]), "price") for c, p in zip(C, P)]), ("Followers", [cell(num(c["followers"]), "data") for c in C]),
+                ("Fit with your topics", [words("Close" if x >= .6 else "Partly" if x >= .15 else "Rarely on topic") for x in fits]), ("Numbers", [words("Something to check" if c["audit"]["flags"] else "Look normal") for c in C]),
+                ("In the plan", [words("Trial first" if i in got and got[i]["decision"] == "pilot" else "Yes" if i in got else "No, " + join(RISK[x].lower() for x in h) if h else "No") for i, h in zip(ids, hit)])]
+        w = 0 if per[0] <= per[1] else 1; l = 1 - w; f = dict(_card=dict(kind="duo", names=[nm(i) for i in ids], rows=rows), a=F(cpm(C[w]["price"], P[w]["avg"]), "price"), b=F(cpm(C[l]["price"], P[l]["avg"]), "price"))
+        t = f"{nm(ids[w])} gives you more for the money, at {{{{a}}}} per thousand views against {{{{b}}}}." if per[l] > 1.05 * per[w] else "There's little between them on price, at {{a}} and {{b}} per thousand views."
+        if hit[w]: t += f" But they post about {join(RISK[x].lower() for x in hit[w])}, which you want to avoid."
+        elif C[w]["audit"]["flags"]: t += " But their numbers need checking first, so I'd only trust them with one post."
+        elif fits[w] < .15 <= fits[l]: t += f" But they rarely post about your topics, so {nm(ids[l])} suits this brief better."
+        elif fits[w] < .6 * fits[l]: t += f" {nm(ids[l])} is the closer fit with your topics."
+        return same(t, f)
+    if k == "evidence":
+        which = a.get("agent") if a.get("agent") in ("intel", "trend", "auditor") else "intel"; e = plan["agent_effect"][which]; P = plan["picks"]; num0 = lambda n: plainnum(n); ev = {c["id"]: c["text"] for c in (EVIDENCE or {}).get("checks", [])}
+        moved = lambda: [x for x in ("brought in " + join(nm(i) for i in e["creators_added_by_agent"]) if e["creators_added_by_agent"] else "", "left out " + join(nm(i) for i in e["creators_removed_by_agent"]) if e["creators_removed_by_agent"] else "") if x]
+        if which == "intel":
+            title, up = "Influencer Intel", [r for r in P if r["usual"] and r["per_post"]["mid"] >= 1.1 * r["usual"]]; dn = [r for r in P if r["usual"] and r["per_post"]["mid"] <= .9 * r["usual"]]
+            f = dict(n=F(num0(len(BY)), "data"), h=F(num0(sum(c["history_posts"] for c in BY.values())), "data"), up=F(count(len(up), "creator"), "model"), dn=F(len(dn), "model"), m=F(inr(e["money_moved"]), "calc"))
+            L = [("Checked", "{{h}} recent posts by {{n}} creators, all from before the plan date."), ("Found", ("In this plan, {{up}} should beat their usual views and {{dn}} should fall below." if P else "Nobody fits this brief yet.")), ("Changed", "Ranking by each creator's recent average would have picked differently. My forecast " + ("; ".join(moved()) + "; and " if moved() else "") + "moved {{m}}.")]; t = "Influencer Intel is our own trained model. It forecasts each creator's next post."; test = ev.get("later_posts")
+        elif which == "trend":
+            title, tg = "Trend Scout", plan.get("campaign_tags") or []; f = dict(c=F(count(e.get("creators_given_rising_tags", 0), "creator"), "calc"), **{f"g{i}": faster(x["growth"]) for i, x in enumerate(tg)})
+            L = [("Checked", "How often each hashtag is used from week to week, and which ones fit your topics."), ("Found", (join(f"#{x['tag']} should grow {{{{g{i}}}}} faster than a typical hashtag" for i, x in enumerate(tg)) + ".") if tg else "No rising hashtag fits this brief."), ("Changed", "I told {{c}} which hashtags to use. I moved no money, because rising hashtags didn't bring more views in our tests.")]; t = "Trend Scout forecasts which hashtags are growing and decides what to ask creators for."; test = ev.get("trend")
+        else:
+            title, fl = "Campaign Auditor", [c for c in BY.values() if c["audit"]["flags"]]; here = [r for r in P if r["audit"]["flags"]]; av = [c for c in BY.values() if any(c["risks"].get(x, 0) >= META.get("risk_share", .1) for x in s["avoid"]) and engine_fit(c, s["topics"]) >= .15]
+            f = dict(n=F(num0(len(BY)), "data"), k=F(num0(len(fl)), "data"), av=F(count(len(av), "creator"), "data"), m=F(inr(e["money_moved"]), "calc"), held=F(inr(plan["totals"]["held"]), "price"))
+            L = [("Checked", "Each of {{n}} creators against their own history: sudden bursts of views, long gaps, and posts that drift off topic. Also how often they post about things you're avoiding."),
+                 ("Found", "{{k}} creators have numbers worth checking" + (f", including {join(nm(r['id']) for r in here)} in this plan." if here else ", none of them in this plan.") + (" {{av}} who fit your topics post about something you're avoiding." if av else "")),
+                 ("Changed", (f"I cut {join(nm(r['id']) for r in here)} to one trial post" + (" and held back {{held}}. " if plan["totals"]["held"] else ". ") if here else "") + ("I " + join(moved()) + ", moving {{m}} in all." if moved() else "Overall I moved {{m}}." if e["money_moved"] else "Nobody in the plan had to change."))]; t = "Campaign Auditor looks for unusual numbers and for posts that could hurt the brand. A flag means check this, not that anyone cheated."; test = ev.get("auditor")
+        rows = [(h, render(x, f)) for h, x in L] + ([("Tested", tag(test, "test"))] if test else [])
+        return same(t, {"_card": dict(kind="evidence", title=title, rows=rows, note="The checks were run ahead of time by the code in the model folder, not live. What changed is worked out for this plan.")}, [dict(label=f"Show {n}", action={"type": "evidence", "agent": i}) for i, n in (("intel", "Influencer Intel"), ("trend", "Trend Scout"), ("auditor", "Campaign Auditor")) if i != which])
     if k == "agents":
         e = plan["agent_effect"]; L = []; f = {}
         for i, (key, nme, ph) in enumerate((("intel", "Influencer Intel", None), ("trend", "Trend Scout", "trends"), ("auditor", "Campaign Auditor", "audit"))):
@@ -333,7 +369,7 @@ def act(a, s, plan):
             mv = e[key]["money_moved"]; f[f"m{i}"] = F(inr(mv), "calc")
             L.append(f"{nme} {'moved {{m%d}}' % i if mv else 'changed nothing'}" + (" using placeholder figures" if ph and unfinished(ph) and mv else " and isn't finished yet" if ph and unfinished(ph) else ""))
         p = [r for r in plan["picks"] if r["decision"] == "pilot"]
-        return same(f"Compared with the same plan without each agent: {join(L)}." + (f" They disagreed on {join(nm(r['id']) for r in p)}. The forecast was strong but the numbers looked unusual, so I settled on one trial post, with money for a second held back." if p else " They didn't disagree on anyone in this plan."), f)
+        return same(f"Compared with the same plan without each agent: {join(L)}." + (f" They disagreed on {join(nm(r['id']) for r in p)}. The forecast was strong but the numbers looked unusual, so I settled on one trial post, with money for a second held back." if p else " They didn't disagree on anyone in this plan."), f, [dict(label=f"Show {n}", action={"type": "evidence", "agent": i}) for i, n in (("intel", "Influencer Intel"), ("trend", "Trend Scout"), ("auditor", "Campaign Auditor"))])
     if k == "trust":
         T = plan["totals"]; f = dict(lo=F(num(T["low"]), "model"), hi=F(num(T["high"]), "model")); t = "I'm fairly sure about the range, and much less sure about any single creator. Plan for somewhere between {{lo}} and {{hi}} views. "
         ev = {c["id"]: c["text"] for c in (EVIDENCE or {}).get("checks", [])}; t = "Plan for somewhere between {{lo}} and {{hi}} views, and don't bank on the middle. "

@@ -131,3 +131,13 @@ def test_slow_model_is_cut_off_then_rested(monkeypatch):
     assert "isn't answering" in text(tell(a, "Could a festival tie-in help us here?")) and len(n) == 1
 def test_unsure_goals_still_go_to_the_model(monkeypatch):
     assert U.sure_goal("We're launching an office chair for students, ₹5 lakh") is None and U.sure_goal("We're launching a face wash for college students with ₹5 lakh")
+def test_each_agent_shows_checked_found_changed():
+    a = start()
+    for k in ("intel", "trend", "auditor"):
+        r = C.post("/api/turn", json={"text": "x", "state": a["state"], "action": {"type": "evidence", "agent": k}}).json(); c = r["card"]
+        assert [h for h, _ in c["rows"]] == ["Checked", "Found", "Changed", "Tested"] and "not live" in c["note"] and "{{" not in str(c) and r["state"]["budget"] == a["state"]["budget"]; print(k, [say.plain(x) for _, x in c["rows"]])
+    assert tell(a, "show the auditor's evidence")["card"]["title"] == "Campaign Auditor"
+def test_two_creators_side_by_side():
+    a = start(); r = tell(a, "Compare creators 903 and 571"); d = r["card"]; assert d["names"][0].endswith("903") and d["names"][1].endswith("571") and "per thousand" in text(r) and all(len(x) == 2 for _, x in d["rows"]); print(text(r))
+    for q in ("creator 903 vs creator 571", "compare creator 903 with 1274", "which is better, creator 903 or 856?"): r = tell(a, q); assert r["card"]["kind"] == "duo"; print(text(r))
+    assert tell(a, "drop creators 903 and 571")["state"]["exclude"] == ["C0903", "C0571"]; assert tell(a, "show the history") == {"do": "history"}

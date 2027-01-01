@@ -85,14 +85,14 @@ def turn(t: Turn, req: Request):
     if acts is None:
         acts = U.reply(text, s)
         if llm.ready() and llm.resting() and acts == [{"type": "other"}]: acts = [{"type": "busy"}]
-    say, offers, compare = [], [], None; s["asking"] = None
+    say, offers, compare, card = [], [], None, None; s["asking"] = None
     for a in acts[:4]:
-        if a.get("type") in ("undo", "approve"): return {"do": a["type"]}
+        if a.get("type") in ("undo", "approve", "history"): return {"do": a["type"]}
         try: s, tx, f, offers, p = B.act(a, s, p)
         except (KeyError, TypeError, ValueError, AttributeError): s, tx, f, offers, p = B.act({"type": "other"}, s, p)
-        compare = f.pop("_compare", None) or compare; say += ([{"t": " "}] if say else []) + render(tx, f)
+        compare = f.pop("_compare", None) or compare; card = f.pop("_card", None) or card; say += ([{"t": " "}] if say else []) + render(tx, f)
     if answer and p is first: say += ([{"t": " "}] if say else []) + render(finish(answer, p, facts), facts)  # after a change its figures would be the old plan's
-    return out(s, p, first, say, offers, compare=compare)
+    return out(s, p, first, say, offers, compare=compare, card=card)
 
 @app.post("/api/outcome")
 def outcome(s: State):

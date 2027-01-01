@@ -32,7 +32,7 @@ def risks_in(t): return [r for rx, r in RISK if re.search(rf"\b(?:{rx})\b", t, r
 def ids_in(t):
     """Creator numbers: 'C1365', 'creator 85', 'creators 85 and 1365'. Never the digits inside an amount of money."""
     found = re.findall(r"\bC-?(\d{1,4})\b", t, re.I)
-    for m in re.finditer(r"\bcreators?\s+((?:(?:and|,|&|number)?\s*\d{1,4}\b(?!,?\d|\s*(?:k\b|lakh|%))\s*)+)", t, re.I): found += re.findall(r"\d+", m[1])
+    for m in re.finditer(r"\bcreators?\s+((?:(?:and|,|&|number|with|vs\.?|versus|or)?\s*\d{1,4}\b(?!,?\d|\s*(?:k\b|lakh|%))\s*)+)", t, re.I): found += re.findall(r"\d+", m[1])
     return list(dict.fromkeys(f"C{int(x):04d}" for x in found))
 _ORDER = r"orders?|sales?|units?|bottles?|packs?|pieces?|items?|customers?|tubes?|boxes|box|one sold"
 def profit_in(text):
@@ -89,6 +89,11 @@ def reply(text, state):
     if re.search(r"^(undo|go back|revert)|\bprevious plan\b", t): return [{"type": "undo"}]
     if re.search(r"^(approve|approved|looks good|go ahead|ship it|lock it|yes,? approve|i approve)\b", t) and len(t) < 60: return [{"type": "approve"}]
     if re.search(r"\b(anyway|put (them|her|him) in|include (them|her|him)|add (them|her|him))\b", t) and not ids and state.get("last"): return [{"type": "include", "ids": [state["last"]]}]
+    if len(ids) > 1 and re.search(r"\b(compare|vs|versus|or|better|between|difference)\b", t) or len(ids) == 1 and state.get("last") and state["last"] != ids[0] and re.search(r"\bcompare\b", t):
+        return [{"type": "duo", "ids": (ids + [state.get("last")])[:2]}]
+    if re.search(r"\bhistory\b|what (?:have|did) (?:we|i) change|how did we get here|earlier versions|all (?:the )?(?:versions|changes)", t): return [{"type": "history"}]
+    m = re.search(r"evidence|what did .*\b(?:check|find|found|look at)|show (?:me )?(?:the )?(?:auditor|scout|intel)", t) and re.search(r"(audit)|(trend|scout)|(intel|forecast)", t)
+    if m: return [{"type": "evidence", "agent": "auditor" if m[1] else "trend" if m[2] else "intel"}]
     if re.search(r"why not|why didn'?t|why (?:isn'?t|aren'?t)|what about|why (?:did you )?(?:skip|leave|left|drop)", t):
         who = ids[0] if ids else "biggest" if re.search(r"big\w*|most.followed|famous|popular|celebrit|larger|largest|followers", t) else "next"
         return [{"type": "why_not", "who": who}]

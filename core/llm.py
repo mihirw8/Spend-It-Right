@@ -34,7 +34,7 @@ class Topic(BaseModel):
     id: str
     importance: Literal["high", "medium", "low"]
 class Action(BaseModel):
-    type: Literal["budget", "why_not", "why", "include", "exclude", "topics", "avoid", "allow", "spread_wider", "bet_bigger", "no_mega", "max_price", "keep", "agents", "pays_for_itself", "fair_fee", "compare_budgets", "cost_per_view", "undo", "approve"]
+    type: Literal["budget", "why_not", "why", "include", "exclude", "topics", "avoid", "allow", "spread_wider", "bet_bigger", "no_mega", "max_price", "keep", "agents", "pays_for_itself", "fair_fee", "compare_budgets", "cost_per_view", "compare_creators", "history", "undo", "approve"]
     money_quote: Optional[str]
     money_change: Optional[Literal["set_to", "add", "subtract", "halve", "double"]]
     creators: List[str]
@@ -126,7 +126,7 @@ Actions change the plan or open a prepared explanation. Our planner does the ari
 - include, exclude: creators by id. "Them" means {state.get('last') or 'nobody yet'}.
 - topics: what creators post about. avoid, allow: risk ids to rule out or permit.
 - spread_wider, bet_bigger: less or more money on each creator. no_mega: no creators above a million followers. max_price: a limit per post, in money_quote.
-- pays_for_itself: whether the plan is worth it, break-even, return, or orders needed. fair_fee: the most a creator is worth paying, with ids if named. compare_budgets: what other budgets would buy, without changing the budget. cost_per_view: cost per view or best value.
+- pays_for_itself: whether the plan is worth it, break-even, return, or orders needed. fair_fee: the most a creator is worth paying, with ids if named. compare_budgets: what other budgets would buy, without changing the budget. cost_per_view: cost per view or best value. compare_creators: two creators side by side, both ids in creators. history: what has changed since the first plan.
 - keep: they are happy with the current choice. agents: what each agent changed or where they disagreed. undo. approve: only when they clearly sign off the plan.
 Topic ids: {topics}
 Risk ids: {risks}
@@ -168,5 +168,6 @@ def _action(a, text, state):
     if k == "pays_for_itself": return {"type": "worth"}
     if k == "fair_fee": return {"type": k, "ids": a.creators}
     if k == "compare_budgets": return {"type": "budgets", "amounts": U.amounts(text)}
+    if k == "compare_creators": return {"type": "duo", "ids": a.creators + ([state["last"]] if len(a.creators) == 1 and state.get("last") else [])}
     if k == "cost_per_view": return {"type": "cost"}
     return {"type": k}
