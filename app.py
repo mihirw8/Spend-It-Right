@@ -45,7 +45,7 @@ def sheet(s, p):
         L.append(f"[{where}] " + "; ".join(f"{i}_{k} = {v['v']}" for k, v in g.items()) + ("; numbers flagged: " + " ".join(z["text"] for z in r["audit"]["flags"]) if r["audit"]["flags"] else ""))
     for r in p["picks"][:25]: add(r, r["decision"])
     for r in p["rejected"][:6]: add(r, "left out, " + r["reason"])
-    for t in s["topics"]: f[f"trend_{t}"] = F(pct(abs(B.TREND[t]["growth"] - 1)), B._trend_src()); L.append(f"trend_{t} = {pct(abs(B.TREND[t]['growth'] - 1))} {'rise' if B.TREND[t]['growth'] >= 1 else 'fall'} forecast over the next four weeks for {B.TOPIC[t]}")
+    for n, x in enumerate(p.get("campaign_tags") or []): f[f"tag{n}"] = F("#" + x["tag"], "model"); f[f"tag{n}_faster"] = F(pct(x["growth"] - 1), "model"); L.append(f"tag{n} = #{x['tag']}, a hashtag every creator is asked for; tag{n}_faster = {pct(x['growth'] - 1)}, how much faster than a typical hashtag it should grow in four weeks. Never say hashtags bring more views: our test found they don't.")
     L += ["'planned' is what the plan counts on per post; 'typical' is the middle result. Ranges are 80% ranges. Always give total_low and total_high with expected. unspent is money the plan can't use well, so never call it available or left to allocate. Views are counted seven days after posting. Plan date is 13 January 2025."] + [f"Not finished, don't rely on it: {x}" for x in B.META.get("placeholders", [])]
     return "\n".join(L), f
 

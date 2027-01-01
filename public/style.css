@@ -146,6 +146,7 @@ h2.big{font-size:clamp(25px,3vw,34px);font-weight:700;font-stretch:88%;line-heig
 .ends small{display:block;font-size:14px;font-weight:450;color:#f6d3e4}
 .ends .m{position:absolute;left:var(--m);transform:translateX(-50%);text-align:center}.ends span:last-child{text-align:end}
 .money{margin-top:clamp(22px,3vw,34px)}
+.brief{font-size:16px;margin:4px 0!important}.brief span{display:inline-block;background:#e6f3fa;border-radius:6px;padding:0 8px;margin:2px 4px 2px 0;font-weight:550}
 .worth{background:var(--wash);border-radius:14px;padding:18px 20px}.worth h2{font-size:22px;font-weight:650}.worth p{max-width:72ch}.worth .soft{color:var(--soft);font-size:15px;margin-top:6px}
 .tag.over{background:#fbe3dc}
 .mark{font-weight:750;font-stretch:88%;font-size:20px;letter-spacing:-.01em;color:var(--plum);margin-inline-end:8px;white-space:nowrap}

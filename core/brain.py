@@ -45,9 +45,19 @@ def plan_of(s): return make_plan(DATA, brief_of(s))
 
 # ---------- what the manager sees ----------
 def _trend_src(): return "placeholder" if unfinished("trends") else "model"
-def growth_words(g, slot="g"):
-    """Forecast share of posts over the next four weeks, against the last four."""
-    return f"likely to rise {{{{{slot}}}}} over the next four weeks" if g >= 1.005 else f"likely to slip {{{{{slot}}}}} over the next four weeks" if g <= .995 else "likely to hold steady over the next four weeks"
+def faster(g): return F(pct(abs(g - 1)), _trend_src())
+def asked_tags(r):
+    """What Trend Scout tells this creator to make: the brief's hashtags, plus a rising one they already use."""
+    a = r.get("ask_for") or {}; L = [*(a.get("campaign") or []), *([a["own"]] if a.get("own") else [])]
+    return list({x["tag"]: x for x in L}.values())
+def scout(r, ask):
+    """Trend Scout's note. A rising hashtag is never said to bring more views, because our test found it doesn't."""
+    L = asked_tags(r); a = r.get("ask_for") or {}
+    if not L: return f"Ask for {ask}. No rising hashtag fits them yet.", {}
+    top = max(L, key=lambda x: x["growth"]); old = next((u for u in a.get("usual") or [] if u["tag"] not in {x["tag"] for x in L} and u["growth"] < top["growth"]), None)
+    f = dict(tg=faster(top["growth"])); t = f"Ask for {ask}, with {join('#' + x['tag'] for x in L)}. I expect #{top['tag']} to grow {{{{tg}}}} faster than a typical hashtag over the next four weeks."
+    if old: t += f" Left alone they'd likely use #{old['tag']}."
+    return t + " This keeps the post current. In our tests it didn't add views.", f
 def _fill(x, f, flags):
     """render(), with the Auditor's own sentences put in whole."""
     if "{{flag}}" not in x: return render(x, f)
@@ -74,15 +84,15 @@ def worth(s, plan):
 def row(r, s):
     c = BY[r["id"]]; p = r["per_post"]; codes = {x["code"]: x["values"] for x in r["reasons"]}; t = main_topic(c, s["topics"])
     f = dict(avg=F(num(p["avg"]), "model"), mid=F(num(p["mid"]), "model"), low=F(num(p["low"]), "model"), high=F(num(p["high"]), "model"), usual=F(num(r["usual"]), "data"),
-             price=F(inr(r["price_per_post"]), "price"), fit=F(pct(c["topics"].get(t, 0)), "data"), g=F(pct(abs(r["topic_growth"] - 1)), _trend_src()), n=F(c["history_posts"], "data"),
+             price=F(inr(r["price_per_post"]), "price"), fit=F(pct(c["topics"].get(t, 0)), "data"), n=F(c["history_posts"], "data"),
              held=F(inr(r["held"]), "price"), fol=F(num(r["followers"]), "data"), day=F(r["checkpoint"]["day"], "calc"))
-    topic = low(TOPIC.get(t, "your topic")); growing = r["topic_growth"] >= 1.1 and not unfinished("trends")
+    topic = low(TOPIC.get(t, "your topic"))
     good = codes.get("good_on_topic"); pt = r.get("post_topic"); ask = low(TOPIC.get(pt, topic))
     if good: f["times"] = F(f"{good['times']:.1f} times", "data")
     if r["decision"] == "pilot": why = "Try one post first. The forecast is good, but their numbers need checking" + (", so I'm holding {{held}} until it reports." if r["held"] else ".")
     elif r["id"] in s["include"]: why = "In because you asked. I'm planning on about {{avg}} views a post."
-    elif good: why = f"Their posts about {ask} get {{{{times}}}} their usual views." + (" The topic is growing too." if growing else "")
-    elif r["fit"] >= .6: why = f"Mostly posts about {topic}, so the fit is close. " + ("The topic is growing too." if growing else "I'm planning on about {{avg}} views a post.")
+    elif good: why = f"Their posts about {ask} get {{{{times}}}} their usual views."
+    elif r["fit"] >= .6: why = f"Mostly posts about {topic}, so the fit is close. " + "I'm planning on about {{avg}} views a post."
     elif "above_usual" in codes: why = "I expect the next post to beat their usual {{usual}} views, landing nearer {{mid}}."
     elif r["price_per_post"] <= 12000: why = "A low-cost bet at {{price}} a post. " + f"{{{{fit}}}} of recent posts are about {topic}."
     else: why = f"I'm planning on about {{{{avg}}}} views a post, and {{{{fit}}}} of recent posts are about {topic}."
@@ -92,13 +102,14 @@ def row(r, s):
     elif "unsure" in codes: doubt = "I'm unsure about reach. One post could get {{low}} views or {{high}}." if c["history_posts"] >= 15 else "I'm unsure about reach, with only {{n}} recent posts to judge from."
     flags = r["audit"]["flags"]
     audit = "{{flag}}" if flags else "The numbers look normal for an account this size." if not unfinished("audit") else "Not checked yet. This agent is still being built."
+    scouted, tf = scout(r, ask); f.update(tf)
     agents = [
         ("Likely views", "Influencer Intel", "A typical post should get {{mid}} views, and eight in ten should land between {{low}} and {{high}}. Their usual is {{usual}}. I plan on {{avg}}, because posts sometimes take off and past plans were too hopeful, so I cut the forecast."),
-        ("What to post", "Trend Scout", f"Ask for {ask}. Interest in their topics is {growth_words(r['topic_growth'])}." + (" This is a placeholder until the forecast is finished." if unfinished("trends") else " Topics are hard to forecast, so this only tilts the plan.")),
+        ("What to post", "Trend Scout", scouted),
         ("Trust and fit", "Campaign Auditor", audit + f" {{{{fit}}}} of recent posts are about {topic}.")]
     stop = ("If the first post gets fewer than {{low}} views by day {{day}}, " + ("stop there and " if r["posts"] > 1 or r["held"] else "") + "" + ("move the {{held}} I'm holding to the next creator in line." if r["held"] else "don't book the next one." if r["posts"] > 1 else "don't book them again."))
     return dict(id=r["id"], name=name(r["id"], s["topics"]), decision=r["decision"], posts=r["posts"], amount=r["amount"], held=r["held"], amount_text=inr(r["amount"]), held_text=inr(r["held"]),
-        followers=num(r["followers"]), views=num(r["expected_views"]), cpm=cpm(r["amount"], r["expected_views"]), fair=_fair(r, s, f), share=(r["amount"] + r["held"]) / s["budget"], topic=t, asked=r["id"] in s["include"],
+        followers=num(r["followers"]), views=num(r["expected_views"]), ask=f"Ask for {ask}" + (" with " if asked_tags(r) else "."), tags=["#" + x["tag"] for x in asked_tags(r)], cpm=cpm(r["amount"], r["expected_views"]), fair=_fair(r, s, f), share=(r["amount"] + r["held"]) / s["budget"], topic=t, asked=r["id"] in s["include"],
         why=render(why, f), doubt=render(doubt, f) if doubt else None, agents=[dict(label=a, agent=b, text=_fill(x, f, flags)) for a, b, x in agents], flag=[g for x in flags for g in tag(x["text"] + " ", "data")], stop=render(stop, f), flagged=bool(flags))
 
 def _all(w): return render("".join(w[0]), w[1])
@@ -312,6 +323,8 @@ def act(a, s, plan):
     if k == "agents":
         e = plan["agent_effect"]; L = []; f = {}
         for i, (key, nme, ph) in enumerate((("intel", "Influencer Intel", None), ("trend", "Trend Scout", "trends"), ("auditor", "Campaign Auditor", "audit"))):
+            if key == "trend" and e[key].get("creators_given_rising_tags"):
+                f["tn"] = F(count(e[key]["creators_given_rising_tags"], "creator"), "calc"); L.append("Trend Scout chose rising hashtags for {{tn}} without moving money"); continue
             mv = e[key]["money_moved"]; f[f"m{i}"] = F(inr(mv), "calc")
             L.append(f"{nme} {'moved {{m%d}}' % i if mv else 'changed nothing'}" + (" using placeholder figures" if ph and unfinished(ph) and mv else " and isn't finished yet" if ph and unfinished(ph) else ""))
         p = [r for r in plan["picks"] if r["decision"] == "pilot"]
@@ -335,8 +348,10 @@ def act(a, s, plan):
         return same("Here's what worries me. " + t + ("" if s["spread"] else "Spreading the money wider would make the first one matter less."), f, [] if s["spread"] else [dict(label="Spread it wider", action={"type": "spread", "on": True})])
     if k == "prices": return same("Prices are simulated. They run from {{a}} a post for small accounts to {{b}} for those with a million followers or more. Get real quotes before you book, because the order of the picks depends on them.", dict(a=F(inr(min(c["price"] for c in DATA["creators"])), "price"), b=F(inr(max(c["price"] for c in DATA["creators"])), "price")))
     if k == "trends":
-        tp = [t for t in a.get("topics") or {} if t in TREND and t not in s["topics"]] or list(s["topics"]); ts = sorted(tp, key=lambda t: -TREND[t]["growth"]); f = {f"g{i}": F(pct(abs(TREND[t]["growth"] - 1)), _trend_src()) for i, t in enumerate(ts)}
-        return same((join(f"{low(TOPIC[t])} is {growth_words(TREND[t]['growth'], f'g{i}')}" for i, t in enumerate(ts)).capitalize() + "." if ts else "I'm looking across every topic.") + (" These are placeholders until the trend forecast is finished." if unfinished("trends") else ""), f)
+        tp = [t for t in a.get("topics") or {} if t in TREND and t not in s["topics"]] or list(s["topics"]); L = {x["tag"]: x for t in tp for x in TREND[t].get("rising_tags") or [] if x["growth"] > 1.005}
+        L = sorted(L.values(), key=lambda x: -x["growth"])[:3]
+        if not L: return same("I don't see a hashtag on those topics that I'd expect to grow faster than usual.")
+        return same(f"The hashtags I expect to grow fastest there are {join('#' + x['tag'] + ', {{g%d}} faster than a typical one' % i if i == 0 else '#' + x['tag'] + ' ({{g%d}})' % i for i, x in enumerate(L))}, over the next four weeks. I use this to decide what creators should make. It doesn't move money, because rising hashtags didn't bring more views in our tests.", {f"g{i}": faster(x["growth"]) for i, x in enumerate(L)})
     if k == "audit":
         fl = [r for r in plan["picks"] if r["audit"]["flags"]]
         if unfinished("audit"): return same("I haven't checked anyone's numbers yet, because that agent is still being built. Treat every creator here as unchecked.")

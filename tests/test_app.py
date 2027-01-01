@@ -114,3 +114,6 @@ def test_profit_and_order_rates_in_plain_words():
 def test_compare_budgets_is_a_real_replan_and_changes_nothing():
     a = start(); b = tell(a, "Compare 6, 8 and 12 lakh"); c = {x["budget"]: x for x in b["compare"]}; assert set(c) == {6e5, 8e5, 1e6, 12e5} and b["state"]["budget"] == a["state"]["budget"]
     assert c[6e5]["views"] == B.plan_of({**a["state"], "budget": 6e5})["totals"]["expected_views"]; assert len(tell(a, "Compare budgets")["compare"]) == 4
+def test_trend_scout_shapes_the_ask_but_never_promises_views():
+    a = start(); r = a["view"]["rows"]; assert all(x["tags"] for x in r) and "#beautyhacks" in r[0]["tags"]; seen = " ".join(say.plain(g["text"]) for x in r for g in x["agents"])
+    assert "likely to rise" not in seen and "didn't add views" in seen; assert "chose rising hashtags for" in text(tell(a, "What did each agent change?")); assert "#beautyhacks" in text(tell(a, "Is skincare trending?"))

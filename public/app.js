@@ -54,7 +54,7 @@ const CHEV = '<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3 6l6 6 6-6"
 function row(r, hue, ch) {
   const isNew = ch?.added.some(x => x.id === r.id), moved = ch?.changed.find(x => x.id === r.id), o = openRows.has(r.id);
   return `<article class="row" id="r-${esc(r.id)}"><div class="txt"><h3><i class="dot" style="--c:${hue[r.topic]}"></i>${esc(r.name)}${r.decision === "pilot" ? '<span class="tag">Trial first</span>' : ""}${r.fair?.over ? '<span class="tag over">Costs more than it makes you</span>' : ""}${r.asked ? '<span class="tag">You asked</span>' : isNew ? '<span class="tag new">New</span>' : ""}<small>${esc(r.followers)} followers</small></h3>
-  <div class="words"><p>${say(r.why)}</p>${r.flag?.length ? `<p class="flag">${say(r.flag)}</p>` : ""}${r.doubt ? `<p class="doubt">${say(r.doubt)}</p>` : ""}</div></div>
+  <div class="words"><p>${say(r.why)}</p><p class="brief">${esc(r.ask)}${(r.tags || []).map(t => `<span>${esc(t)}</span>`).join(" ")}</p>${r.flag?.length ? `<p class="flag">${say(r.flag)}</p>` : ""}${r.doubt ? `<p class="doubt">${say(r.doubt)}</p>` : ""}</div></div>
   <div class="num a"><b>${esc(r.amount_text)}</b><small>${r.posts} post${r.posts > 1 ? "s" : ""}${r.held ? `, ${esc(r.held_text)} held` : ""}${moved ? `<br>was ${esc(moved.frm)}` : ""}</small></div>
   <div class="num v"><b>${esc(r.views)}</b><small>views</small></div>
   <div class="num c"><b>${esc(r.cpm)}</b><small>per 1,000</small></div>
@@ -143,7 +143,7 @@ $("#plan").onclick = async e => {
   else if (d.do === "correct") { const i = $("#say-text"); i.value = "Actually, focus on "; i.focus(); }
   else if (d.do === "print") print();
   else if (d.do === "reopen") { approved = false; real = null; draw(); }
-  else if (d.do === "copy") { const v = cur.view, t = [`Creator plan, ${v.budget_text} (simulated prices)`, words(v.reading), words(v.sub), "", ...v.rows.map(r => `${r.name}: ${r.posts} post${r.posts > 1 ? "s" : ""}, ${r.amount_text}${r.held ? `, ${r.held_text} held` : ""}. Expect ${r.views} views. ${words(r.stop)}`)].join("\n"); try { await navigator.clipboard.writeText(t); b.textContent = "Copied"; } catch { b.textContent = "Copying is blocked here"; } }
+  else if (d.do === "copy") { const v = cur.view, t = [`Creator plan, ${v.budget_text} (simulated prices)`, words(v.reading), words(v.sub), "", ...v.rows.map(r => `${r.name}: ${r.posts} post${r.posts > 1 ? "s" : ""}, ${r.amount_text}${r.held ? `, ${r.held_text} held` : ""}. Expect ${r.views} views. ${r.ask}${(r.tags || []).join(", ")}${r.tags?.length ? "." : ""} ${words(r.stop)}`)].join("\n"); try { await navigator.clipboard.writeText(t); b.textContent = "Copied"; } catch { b.textContent = "Copying is blocked here"; } }
   else if (d.do === "replay") { b.disabled = true; b.textContent = "Looking up the results"; try { real = await post("/api/outcome", cur.state); draw(); $(".real").scrollIntoView({ behavior: "smooth", block: "start" }); } catch { b.disabled = false; b.textContent = "Couldn't load them. Try again"; } }
 };
 /* where a figure comes from */
