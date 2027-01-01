@@ -4,3 +4,8 @@ __pycache__/
 .venv/
 .pytest_cache/
 .vercel
+
+# real creator spreadsheets stay on your computer
+local_data/
+*.xlsx
+*.xls

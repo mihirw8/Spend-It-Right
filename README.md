@@ -77,6 +77,8 @@ To run the tests: `python -m pip install pytest httpx2`, then `python -m pytest 
 ### Language model
 The app works without a key, using the rules in `core/understand.py`. To have a language model read messages and answer open questions, make a free Gemini key at https://aistudio.google.com/apikey, then run `python set_key.py` and paste it. The key goes into `.env`, which Git ignores. Restart the app afterwards.
 
+**Trying your own recent creators.** When you run `python app.py`, the start page also links to a local-only page at http://127.0.0.1:8000/recent/. Choose a spreadsheet of recent Instagram posts there and describe a product. It uses the middle of each creator's own reels as a rough estimate, not the trained model. The file stays in `local_data/`, which Git ignores, nothing from it goes to a language model, and the hosted app doesn't include this page.
+
 | Setting | Meaning |
 |---|---|
 | `GEMINI_API_KEY` | Google Gemini. Default model `gemini-3.5-flash-lite` |

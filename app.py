@@ -112,4 +112,6 @@ app.mount("/", StaticFiles(directory=PUB), name="public")
 
 if __name__ == "__main__":  # python app.py
     import uvicorn
+    from recent.web import attach  # local-only mode for your own spreadsheet; the hosted app never runs this line
+    attach(app)
     print("Open http://127.0.0.1:8000"); uvicorn.run(app, host="127.0.0.1", port=8000, timeout_keep_alive=120)
