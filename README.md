@@ -3,11 +3,16 @@
 A brand manager types one sentence. The app returns a creator spending plan they can question, change and approve.
 
 ## Run it
+Needs Python 3.11 or newer and Git. The same commands work on Windows, macOS and Linux:
 ```
-pip install -r requirements.txt uvicorn
-uvicorn app:app --port 8000        # open http://localhost:8000
-python -m pytest tests             # also needs: pip install pytest httpx2
+git clone https://github.com/mihirw8/Spend-It-Right.git
+cd Spend-It-Right
+python -m pip install -r requirements.txt uvicorn
+python -m uvicorn app:app --port 8000
 ```
+Then open http://localhost:8000. Press Ctrl+C in the terminal to stop it.
+
+To run the tests: `python -m pip install pytest httpx2`, then `python -m pytest tests`.
 To use Claude for language, set `ANTHROPIC_API_KEY` in the environment. Without a key the app still works, using the rules in `core/understand.py`. `LLM_MODEL` changes the model (default `claude-opus-5-6`, which needs 30-day data retention).
 
 ## Deploy

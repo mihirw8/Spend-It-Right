@@ -14,7 +14,7 @@ TREND = {t["id"]: t for t in DATA["trends"]}
 def unfinished(k): return k in META.get("placeholders", [])
 def _opt(name):
     p = ROOT / "engine" / name
-    return json.loads(p.read_text()) if p.exists() else None
+    return json.loads(p.read_text(encoding="utf-8")) if p.exists() else None
 EVIDENCE = _opt("evidence.json"); _OUT = None
 def outcomes():
     """Real later results. Read only after approval, never while planning."""
