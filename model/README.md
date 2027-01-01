@@ -60,6 +60,8 @@ Influencer Intel sets a creator's value: expected views per rupee. Trend Scout d
 
 The two columns are not like for like. The recent file, [TikTok-Video-2.0m+](https://huggingface.co/datasets/ScrapeExchange/tiktok-video-2m-plus) (CC BY-SA 4.0), holds each post's total views when collected, at least 52 days after posting, instead of day-7 views, and its creators are sampled differently. It has no daily view history or follower count on the day of posting, so those inputs are blank. It tests single-post forecasts only, not spending plans. Run `./download_recent.sh` (1.7 GB), then `python test_recent.py` after `features.py` and `test_intel.py`. It is not part of `reproduce.sh`.
 
+`recent_next.py` forecasts each of those creators' next post, before its caption exists, using what they usually post. On the same October posts that way scores 0.873, against 0.881 for the middle of the last 10 posts and 1.351 for their average, and 81.7% of real results fall inside the range. So for a next post it beats the recent average clearly and the middle value only barely. `recent_page.py` turns the forecasts into a private page with names; it refuses to save inside this repository.
+
 ## Known limits
 
 - The model misses most viral hits, and its ranges are wide.

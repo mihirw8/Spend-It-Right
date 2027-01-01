@@ -1,0 +1,19 @@
+{
+ "posts": 14777,
+ "creators": 2296,
+ "model": 0.8725644067297452,
+ "median": 0.8808223151558869,
+ "average": 1.3505578884689338,
+ "gain_vs_median_ci": [
+  0.0019,
+  0.0153
+ ],
+ "gain_vs_average_ci": [
+  0.4447,
+  0.5146
+ ],
+ "coverage": 0.8169452527576639,
+ "above_range": 0.08459091831900926,
+ "closer_than_average": 0.6520944711375787,
+ "closer_than_median": 0.49583812681870476
+}

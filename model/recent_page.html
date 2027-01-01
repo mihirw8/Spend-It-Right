@@ -1,0 +1,31 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><meta name="referrer" content="no-referrer"><title>October 2026 creators, private page</title>
+<style>
+:root{--ink:#1b1a3a;--soft:#5c5b78;--line:#dddcec;--indigo:#37349e;--wash:#f4f4fb;--teal:#0b7a75;--amber:#fff0cc;--orange:#ff9d42}
+*{box-sizing:border-box}body{margin:0;font:17px/1.5 system-ui,"Segoe UI",sans-serif;color:var(--ink);background:#fff}.in{max-width:960px;margin:auto;padding:0 16px}
+header{background:var(--indigo);color:#fff;padding:26px 0}h1{font-size:clamp(26px,4vw,38px);line-height:1.15;margin:0 0 8px}header p{margin:6px 0;max-width:72ch}
+.bar{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}input[type=search],select{font:inherit;min-height:46px;border:0;border-radius:9px;padding:0 12px;color:var(--ink);background:#fff}input[type=search]{flex:1 1 240px;min-width:0}select{max-width:100%}
+label.sw{display:flex;align-items:center;gap:8px;min-height:44px}label.sw input{width:20px;height:20px}
+:focus-visible{outline:3px solid var(--orange);outline-offset:2px}
+#n{margin:20px 0 6px;color:var(--soft)}.note{background:var(--amber);border-radius:10px;padding:12px 16px;margin:20px 0 0}
+article{border-top:1px solid var(--line);padding:18px 0;display:grid;grid-template-columns:minmax(0,1fr) 250px;gap:4px 28px}h2{font-size:20px;margin:0;overflow-wrap:anywhere}article p{margin:2px 0;color:var(--soft);overflow-wrap:anywhere}a{color:var(--indigo);font-weight:600}
+.f{text-align:right}.f b{display:block;font-size:26px;line-height:1.2;color:var(--teal)}.f span{display:block;color:var(--soft);font-size:15px}
+details{grid-column:1/-1;min-width:0}summary{cursor:pointer;min-height:44px;display:flex;align-items:center;color:var(--indigo);font-weight:600}.t{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:16px;font-variant-numeric:tabular-nums}th,td{text-align:right;padding:7px 10px;border-bottom:1px solid var(--line);white-space:nowrap}th:first-child,td:first-child{text-align:left}th{color:var(--soft);font-weight:500}
+#more{font:inherit;font-weight:650;background:var(--orange);color:var(--ink);border:0;border-radius:9px;min-height:48px;padding:0 24px;margin:12px 0 60px}
+@media(max-width:640px){article{grid-template-columns:minmax(0,1fr)}.f{text-align:left}th,td{padding:7px 8px}}
+</style></head><body>
+<header><div class="in"><h1>What we predict for each October 2026 creator</h1><p>Real TikTok creators our model had never seen. For each one: views we expect on their next post, and how our predictions did on their real October posts.</p>
+<div class="bar"><input type="search" id="q" aria-label="Search by name" placeholder="Search a creator's name"><select id="t" aria-label="Topic"></select><select id="s" aria-label="Order"><option value="f">Most followers first</option><option value="m">Most expected views first</option><option value="r">Most expected views per follower</option></select></div><label class="sw"><input type="checkbox" id="h"> Hide names (tick this before recording or sharing your screen)</label></div></header>
+<main class="in"><p class="note"><b>Private page.</b> It shows real names, so keep it on your computer. Don't put it on GitHub, Vercel or in the submission.</p><p id="n" role="status"></p><div id="L"></div><button id="more" hidden>Show more</button></main>
+<script id="D" type="application/json">__DATA__</script>
+<script>
+const D=JSON.parse(document.getElementById('D').textContent),$=x=>document.getElementById(x),el=(t,x,...k)=>{const e=document.createElement(t);if(x!=null)e.textContent=x;e.append(...k);return e};
+const N=v=>v>=1e6?(v/1e6).toFixed(v<1e7?1:0).replace(/\.0$/,'')+'M':v>=1e3?(v/1e3).toFixed(v<1e4?1:0).replace(/\.0$/,'')+'K':String(Math.round(v));
+let shown=30,R=[];$('t').append(new Option('All topics',''),...D.topics.map((t,i)=>new Option(t,i)).sort((a,b)=>a.text.localeCompare(b.text)));
+function card(c){const hide=$('h').checked,l=el('div'),h=el('h2',hide?'Creator '+c.i:c.n);l.append(h);const p=el('p');if(!hide){const a=el('a','@'+c.u);a.href='https://www.tiktok.com/@'+encodeURIComponent(c.u);a.target='_blank';a.rel='noreferrer';p.append(a,' · ')}p.append(N(c.f)+' followers');l.append(p);if(c.t.length)l.append(el('p','Posts about '+c.t.map(i=>D.topics[i].toLowerCase()).join(', ')));
+const f=el('div');f.className='f';f.append(el('span','Next post, we expect about'),el('b',N(c.p[1])+' views'),el('span','Likely between '+N(c.p[0])+' and '+N(c.p[2])),el('span','Their middle recent post: '+N(c.p[3])));
+const d=el('details'),ok=c.o.filter(o=>o[5]).length;d.append(el('summary',`Check: ${ok} of ${c.o.length} October post${c.o.length>1?'s':''} landed in our range`));d.ontoggle=()=>{if(d.children.length>1)return;const tb=el('tbody');c.o.forEach(o=>tb.append(el('tr',null,el('td',o[0]+' Oct'),el('td',N(o[2])),el('td',N(o[1])+' to '+N(o[3])),el('td',N(o[4])),el('td',o[5]?'Yes':o[4]>o[3]?'No, higher':'No, lower'))));const w=el('div',null,el('table',null,el('thead',null,el('tr',null,...['Posted','We predicted','Our range','Real views','In range?'].map(x=>el('th',x)))),tb));w.className='t';d.append(w)};
+return el('article',null,l,f,d)}
+function draw(){$('L').replaceChildren(...R.slice(0,shown).map(card));$('more').hidden=R.length<=shown;$('n').textContent=R.length?`${R.length.toLocaleString()} creator${R.length>1?'s':''}`:'No creator matches. Try another name or topic.'}
+function find(){const q=$('q').value.trim().toLowerCase().replace(/^@/,''),t=$('t').value,s=$('s').value,k={f:c=>c.f,m:c=>c.p[1],r:c=>c.f>=1000?c.p[1]/c.f:0}[s],hide=$('h').checked;R=D.c.filter(c=>(!q||(hide?'creator '+c.i:c.n.toLowerCase()+' '+c.u.toLowerCase()).includes(q))&&(t===''||c.t.includes(+t))).sort((a,b)=>k(b)-k(a));shown=30;draw()}
+$('q').oninput=$('t').onchange=$('s').onchange=find;$('h').onchange=()=>{$('q').value='';$('q').placeholder=$('h').checked?'Search creator number, like creator 12':"Search a creator's name";find()};$('more').onclick=()=>{shown+=30;draw()};find();
+</script></body></html>
