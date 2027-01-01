@@ -57,6 +57,7 @@ def sheet(s, p, focus=()):
     for i in focus:
         if i in B.BY and f"{i}_name" not in f: add(B.BY[i], "left out, rarely posts about these topics" if B.engine_fit(B.BY[i], s["topics"]) < p["brief"]["min_fit"] else "left out")
     L += [f"Creators. A slot is the id, an underscore and the column, such as {rows[0].split(' ')[0] if rows else 'C0001'}_price.", "id | status | " + " | ".join(COLS), *rows]
+    if p["picks"]: m = max(r["amount"] for r in p["picks"]); L.append("Most money goes to: " + ", ".join(f"{{{{{r['id']}_name}}}}" for r in p["picks"] if r["amount"] == m) + (", the same amount each." if sum(r["amount"] == m for r in p["picks"]) > 1 else "."))
     L += [f"Campaign: {' '.join(x for x in (s.get('product'), 'for ' + s['audience'] if s.get('audience') else '') if x) or 'not named'}. Topics: {', '.join(B.TOPIC[t] for t in s['topics']) or 'any'}. Avoiding: {', '.join(B.RISK[r] for r in s['avoid']) or 'nothing'}. Goal: {cmo.label(g)} ({'stated' if how == 'you' else 'assumed'}). Creators are ranked by {B.STRATEGIES[cmo.strategy(s)]}.",   # the manager's own sales figures stay on this server
         "planned is what the plan counts on per post, typical the middle result, low to high an 80% range: about eight in ten past results landed in a range like it. usual is what the creator got before. Views are counted seven days after posting.",
         "one_post_each and spread_wider show the plan if each creator got one post, or if the money were spread over more people. max_posts_each and max_share are the most one creator can get. A repeat post is in the plan when it beats the next creator's first post on value, and it's booked only if the first does well. unspent is money the plan can't use well. tag slots are hashtags every creator is asked for, and tag_faster is how much faster than a typical hashtag it should grow in use."]
@@ -70,12 +71,13 @@ def own_words(text, acts, notes, found, s, p, hist):
     notes = re.sub(r"\{\{(\w+)\}\}", r"{{note_\1}}", notes)
     for k in [k for k in facts if k.endswith("_name")]: notes = re.sub(rf"\b{re.escape(facts[k]['v'])}\b", f"{{{{{k}}}}}", notes)
     if any(a["type"] in ("other", "busy") for a in acts): notes = ""
-    got = llm.write(text, sh, facts, notes and notes + "\nValues: " + "; ".join(f"note_{k} = {v['v']}" for k, v in found.items() if isinstance(v, dict) and "v" in v), hist)
-    return render(finish(got, p, facts), facts) if got else None
+    got = llm.write(text, sh, facts, re.sub(r"\{\{(\w+)\}\}", lambda m: f"{m[0]} [{facts[m[1]]['v']}]" if m[1] in facts else m[0], notes), hist)
+    return render(finish(got, p, facts, re.search(r"left|spen[dt]|money|budget|summar|total|explain", text, re.I)), facts) if got else None
 
-def finish(answer, p, facts):
+def finish(answer, p, facts, money=True):
     """Two things every model-written summary must get right: a total comes with its range, and leftover money with its reason."""
     T = p["totals"]; parts = re.split(r"(?<=[.!?])\s+", answer.strip()); left = any("{{unspent}}" in x for x in parts)
+    if left and not money and (rest := [x for x in parts if "{{unspent}}" not in x]): parts, left = rest, False  # nobody asked about the leftover
     if left:
         parts = [x for x in parts if "{{unspent}}" not in x or "{{spent}}" in x]; facts["cheapest"] = F(inr(B.CHEAPEST), "price")
         if T["held"] and not any("{{held}}" in x for x in parts): parts.append("{{held}} is on hold until the trial post reports.")

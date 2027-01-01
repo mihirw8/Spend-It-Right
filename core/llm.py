@@ -120,8 +120,8 @@ def _post(url, body, headers):
         raise (Refused if e.code in (400, 401, 403, 404) else RuntimeError)(f"{e.code}: {why}") from None
 def _groq(system, content, shape, model):
     sc = shape.model_json_schema(); sc = _strict(_flat(sc, sc.get("$defs", {})))
-    d = _post("https://api.groq.com/openai/v1/chat/completions", {"model": model, "messages": [{"role": "system", "content": system}, {"role": "user", "content": content}], "max_completion_tokens": 900, "temperature": .4,
-        "response_format": {"type": "json_schema", "json_schema": {"name": "answer", "strict": True, "schema": sc}}, **({"reasoning_effort": "low", "include_reasoning": False} if "gpt-oss" in model else {"reasoning_effort": "none"} if "qwen" in model else {})}, {"Authorization": f"Bearer {os.environ['GROQ_API_KEY']}"})
+    d = _post("https://api.groq.com/openai/v1/chat/completions", {"model": model, "messages": [{"role": "system", "content": system}, {"role": "user", "content": content}], "max_completion_tokens": 1200, "temperature": .4,
+        "response_format": {"type": "json_schema", "json_schema": {"name": "answer", "strict": True, "schema": sc}}, **({"reasoning_effort": "medium" if shape is Written and "120b" in model else "low", "include_reasoning": False} if "gpt-oss" in model else {"reasoning_effort": "none"} if "qwen" in model else {})}, {"Authorization": f"Bearer {os.environ['GROQ_API_KEY']}"})
     c = (d.get("choices") or [{}])[0]
     if c.get("finish_reason") != "stop": raise RuntimeError(f"stopped: {c.get('finish_reason')}")
     return shape.model_validate_json(c["message"]["content"])
@@ -180,12 +180,15 @@ Write each as one plain sentence, specific to the product and audience. Use no d
 
 RULES = """Write two to five short sentences, plain and direct, the way a good colleague talks. Answer the exact question first, then give the reason, then the doubt if there is one. Use the conversation so a follow-up makes sense, and don't repeat what you already said. If the manager is worried or unhappy, take the worry seriously and say what would ease it.
 Every figure must be a slot, written like {{budget}} or {{C0123_price}}. Never write digits, rupee signs, percentages or number words yourself, and never work out a new figure. Creator names contain numbers, so write them as slots too, like {{C0123_name}}.
+A slot means only what its column, or the note around it, says. Never use it for anything else, and never fill a gap with the nearest slot. Every reason or comparison must be something the sheet or the notes show. If they don't show it, leave it out.
+Nobody set a limit on how many creators there are. Followers don't decide views here: the plan goes by the views forecast for each creator, so never say a bigger following reaches more people or brings more views.
 What you know: public TikTok posts up to January 2025, our own view forecasts, and simulated prices. What nobody here knows: who watches, their age, gender, city or country, real prices, other platforms, and how many sales a post brings. When the question depends on one of those, say so plainly and say what the manager could do instead. Never say hashtags bring more views, because our test found they don't. Flagged numbers are something to check, never an accusation. Never promise a result. General marketing advice is welcome when it helps, as long as you call it advice. If the question has nothing to do with this campaign, say so kindly and bring it back to the plan.
 Use no markdown, no lists and no em dashes."""
 class Written(BaseModel):
     answer: str
 NEG = r"\b(?:no|not|never|cannot|without|nothing|nobody|neither|nor|unlikely)\b|n['’]t\b"
-BANNED = [(r"hashtags?\b.*\b(?:bring|get|drive|boost|increase|raise|add|mean|more)\w*\b.*\bviews", "hashtags don't bring more views"), (r"\b(?:fake|bots?|fraud\w*|cheat\w*|bought (?:followers|views|likes))\b", "don't accuse anyone"),
+BANNED = [(r"\b(?:most|highest|bigg?\w*|larg\w*|huge|more|higher)\b.{0,12}\b(?:follow\w+|audience|accounts?)\b.*\b(?:so|means?|brings?|reach\w*|gets?|generates?)\b.*\b(?:views?|audience|reach\w*|people)\b|\bpopular creators?\b.*\bmore likely\b", "followers don't decide views"),
+          (r"\b(?:capped|limited|limit|cap)\b.{0,12}(?:\bat |\bto )?\{\{(?:creators|note_n|note_wn|one_post_each_creators|spread_wider_creators)\}\}", "nobody limits the number of creators"), (r"hashtags?\b.*\b(?:bring|get|drive|boost|increase|raise|add|mean|more)\w*\b.*\bviews", "hashtags don't bring more views"), (r"\b(?:fake|bots?|fraud\w*|cheat\w*|bought (?:followers|views|likes))\b", "don't accuse anyone"),
           (r"\bguarantee|\bpromise|\bfor certain\b|\bdefinitely will\b", "don't promise a result"), (r"\b(?:will|should|expect|likely)\b.*\b(?:sales|orders|revenue|sell)\b", "don't predict sales")]
 def problems(text, facts):
     return unsourced(text, facts) + [why for rx, why in BANNED if re.search(rx, text, re.I) and not re.search(NEG, text, re.I)]
@@ -201,11 +204,11 @@ def safe(text, facts):
     t = tidy(text, facts); parts = [x for x in re.split(r"(?<=[.!?])\s+", t) if x]; bad = [problems(x, facts) for x in parts]
     if not parts: return None, ["empty answer"]
     if bad[0]: return None, sum(bad, [])
-    return " ".join(x for x, b in zip(parts, bad) if not b), []
+    return re.sub(r"(?<=\}\}) (creators?|posts?)\b", lambda m: "" if re.search(r" (?:creators?|posts?)$", facts[re.findall(r"\{\{(\w+)\}\}", m.string[:m.start()])[-1]]["v"]) else m[0], " ".join(x for x, b in zip(parts, bad) if not b)), []  # "13 creators creators"
 
 def write(text, sheet, facts, notes, history):
     """An answer written for this exact question. notes is what the planner worked out for it, already in slots. None if no model gives a clean one."""
-    sys = "You are the planner beside a brand manager who is deciding which creators to pay. Answer their message.\n" + RULES + "\nThe planner's notes were worked out for this question and may include the result of a real re-plan, so lean on them when they fit. If they answer a different question, ignore them and use the plan sheet. Don't copy their wording."
+    sys = "You are the planner beside a brand manager who is deciding which creators to pay. Answer their message.\n" + RULES + "\nThe planner's notes were worked out for this question and may include the result of a real re-plan, so build your answer from them when they fit. Each slot there is followed by its value in square brackets, so you can see what it means; write the slot without the brackets. If they answer a different question, ignore them and use the plan sheet. Don't copy their wording."
     base = f"PLAN SHEET\n{sheet}\n\nRECENT CONVERSATION\n{history or 'none'}\n\nPLANNER'S NOTES\n{notes or 'none'}\n\nMANAGER'S MESSAGE\n{text}"; extra = ""; t0 = time.monotonic()
     for turn in range(2):
         left = LIMIT - (time.monotonic() - t0)

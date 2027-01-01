@@ -210,7 +210,7 @@ W = lambda t: llm.Written(answer=t)
 def test_known_questions_are_answered_in_the_models_own_words(monkeypatch):
     a = start(); seen = models(monkeypatch, one=W("Because {{C1341_name}} is worth repeating. One post each would bring {{note_wv}} views."))
     r = tell(a, "why too many posts from same creator"); assert text(r).startswith("Because Daily life creator 1341 is worth repeating") and r["by"] == "ai" and r["offers"] and len(seen) == 1
-    assert "note_wv = " in seen[0][1] and "too many posts" in seen[0][1] and r["state"]["budget"] == a["state"]["budget"]
+    assert "{{note_wv}} [" in seen[0][1] and "too many posts" in seen[0][1] and r["state"]["budget"] == a["state"]["budget"]
 def test_a_full_model_hands_over_at_once_and_rests_alone(monkeypatch):
     a = start(); seen = models(monkeypatch, one=llm.Full(60), two=W("From the second model."))
     assert text(tell(a, "why so few creators")) == "From the second model." and text(tell(a, "why are views so low")) == "From the second model." and [n for n, _ in seen] == ["one", "two", "two"]
@@ -237,3 +237,10 @@ def test_groq_request_and_reply(monkeypatch):
 def test_first_messages_keep_the_people_and_own_up_about_places():
     g = U.goal("I want college students to notice our new sunscreen, 10 lakh"); assert g["audience"] == "college students" and g["product"] == "sunscreen"
     r = C.post("/api/turn", json={"text": "sunscreen for college students in Pune, 10 lakh"}).json(); assert "can't aim at Pune" in say.plain(r["view"]["reading"])
+
+def test_live_answers_found_wrong_on_vercel(monkeypatch):
+    for q, k in (("is a big follower count worth paying for?", "vs_famous"), ("why only ten creators?", "few_creators"), ("why not put everything on one creator?", "money_on_one"), ("why are some of the creators so small?", "big_names")): assert U.sure_reply(q, start()["state"])[0]["about"] == k, q
+    F = {"C0571_name": {"v": "Student life creator 571"}, "C0571_followers": {"v": "990K"}, "note_wn": {"v": "13 creators"}, "creators": {"v": "10"}}
+    assert llm.safe("{{C0571_name}} has the highest follower count of {{C0571_followers}}, so each post reaches the largest audience.", F)[0] is None and llm.safe("We capped it at {{creators}} creators.", F)[0] is None
+    assert llm.safe("Spreading it gives {{note_wn}} creators instead of {{creators}} creators.", F)[0] == "Spreading it gives {{note_wn}} instead of {{creators}} creators." and llm.safe("A bigger following doesn't mean more views.", F)[0]
+    sent = []; monkeypatch.setattr(llm, "ready", lambda: True); monkeypatch.setattr(llm, "resting", lambda: False); monkeypatch.setattr(llm, "write", lambda *a: sent.append(a[3])); tell(start(), "why so few creators?"); assert "{{note_wn}} [13 creators]" in sent[0]
