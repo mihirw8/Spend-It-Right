@@ -1,5 +1,7 @@
 # Spend It Right: a co-pilot for creator budgets
 
+**Live app:** https://spend-it-right-sigma.vercel.app
+
 A brand manager types one sentence and a budget. The app returns a creator spending plan they can question, change and approve. Its forecasts come from **our own model, trained on real posts and tested on later ones**.
 
 | Look here for | Where |
