@@ -23,7 +23,7 @@ class State(BaseModel):
     topics: Dict[str, float] = {}; avoid: List[str] = []; budget: float = Field(ge=B.MIN_BUDGET, le=B.MAX_BUDGET)
     include: List[str] = Field([], max_length=60); exclude: List[str] = Field([], max_length=300); spread: bool = False; no_mega: bool = False
     max_price: Optional[float] = None; asked: bool = False; last: Optional[str] = None
-    profit: Optional[float] = Field(None, gt=0, le=1e7); rate: Optional[float] = Field(None, gt=0, le=1000); asking: Optional[Literal["profit", "rate"]] = None
+    max_posts: Optional[int] = Field(None, ge=1, le=3); profit: Optional[float] = Field(None, gt=0, le=1e7); rate: Optional[float] = Field(None, gt=0, le=1000); asking: Optional[Literal["profit", "rate"]] = None
     def clean(self):
         s = self.model_dump(); s["topics"] = {k: min(1, max(.05, v)) for k, v in s["topics"].items() if k in B.TOPIC}; s["avoid"] = [r for r in s["avoid"] if r in B.RISK]
         for k in ("include", "exclude"): s[k] = [i for i in s[k] if i in B.BY]
@@ -45,6 +45,9 @@ def sheet(s, p):
         L.append(f"[{where}] " + "; ".join(f"{i}_{k} = {v['v']}" for k, v in g.items()) + ("; numbers flagged: " + " ".join(z["text"] for z in r["audit"]["flags"]) if r["audit"]["flags"] else ""))
     for r in p["picks"][:25]: add(r, r["decision"])
     for r in p["rejected"][:6]: add(r, "left out, " + r["reason"])
+    for k, ch, what in (("one_post_each", {"max_posts": 1}, "if each creator got only one post"), ("spread_wider", {"spread": True}, "if the money were spread wider")):
+        q = B.plan_of({**s, **ch})["totals"]; f[f"{k}_views"] = F(num(q["expected_views"]), "model"); f[f"{k}_creators"] = F(q["creators"], "calc"); L.append(f"{k}_views = {num(q['expected_views'])}, {k}_creators = {q['creators']}: {what}")
+    f["max_posts_each"] = F(p["brief"]["max_posts"], "calc"); f["max_share"] = F(pct(p["brief"]["max_share"]), "calc"); L.append(f"max_posts_each = {p['brief']['max_posts']}, max_share = {pct(p['brief']['max_share'])}: the most any one creator can get. Creators are ranked by planned views per rupee. A repeat post wins when it beats the next creator's first post on value, and it's only booked if the first post does well.")
     for n, x in enumerate(p.get("campaign_tags") or []): f[f"tag{n}"] = F("#" + x["tag"], "model"); f[f"tag{n}_faster"] = F(pct(x["growth"] - 1), "model"); L.append(f"tag{n} = #{x['tag']}, a hashtag every creator is asked for; tag{n}_faster = {pct(x['growth'] - 1)}, how much faster than a typical hashtag it should grow in four weeks. Never say hashtags bring more views: our test found they don't.")
     L += ["'planned' is what the plan counts on per post; 'typical' is the middle result. Ranges are 80% ranges. Always give total_low and total_high with expected. unspent is money the plan can't use well, so never call it available or left to allocate. Views are counted seven days after posting. Plan date is 13 January 2025."] + [f"Not finished, don't rely on it: {x}" for x in B.META.get("placeholders", [])]
     return "\n".join(L), f
@@ -81,7 +84,10 @@ def turn(t: Turn, req: Request):
     elif sure := U.sure_reply(text, s): acts = sure
     elif may_use_llm(ip):
         sh, facts = sheet(s, p); r = llm.reply(text, s, sh, facts, "\n".join(h[:400] for h in t.history), LABELS_T, LABELS_R)
-        if r: acts, answer = r
+        if r:
+            acts, answer = r
+            if not U.compound(text): acts = U.hold(text, acts)
+            if any(a.get("type") == "ask" for a in acts): answer = None  # the worked-out answer already covers it
     if acts is None:
         acts = U.reply(text, s)
         if llm.ready() and llm.resting() and acts == [{"type": "other"}]: acts = [{"type": "busy"}]

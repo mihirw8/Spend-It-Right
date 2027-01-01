@@ -41,6 +41,7 @@ def brief_of(s):
     if s.get("spread"): b["max_share"] = min(.35, max(.13, 120_000 / s["budget"]))  # wide, but still room for one post by a large creator
     if s.get("max_price"): b["max_price"] = s["max_price"]
     if s.get("no_mega"): b["max_mega"] = 0
+    if s.get("max_posts"): b["max_posts"] = s["max_posts"]
     return b
 def plan_of(s): return make_plan(DATA, brief_of(s))
 
@@ -196,7 +197,7 @@ def changes(old, new, s):
 def new_state(text, a):
     tp = {k: v for k, v in (a.get("topics") or {}).items() if k in TOPIC}
     av = [r for r in dict.fromkeys((a.get("avoid") or []) + U.caution(tp)) if r in RISK]
-    return dict(text=text[:600], product=a.get("product"), audience=a.get("audience"), topics=tp, avoid=av, budget=float(a["money"]), include=[], exclude=[], spread=False, no_mega=False, max_price=None, asked=False, last=None, profit=a.get("profit"), rate=None, asking=None)
+    return dict(text=text[:600], product=a.get("product"), audience=a.get("audience"), topics=tp, avoid=av, budget=float(a["money"]), include=[], exclude=[], spread=False, no_mega=False, max_price=None, asked=False, last=None, max_posts=None, profit=a.get("profit"), rate=None, asking=None)
 
 def _delta(old, new, s):
     """What moved, in one or two sentences, for any re-plan."""
@@ -319,6 +320,24 @@ def act(a, s, plan):
         if s["spread"] and not compare(plan, new)["money_moved"]: return same("It's already spread as wide as the prices allow, with no creator getting more than {{top}}.", dict(top=F(inr(top(new)), "price")))
         return replan("The money is spread wider now, with no creator getting more than {{top}}." if s["spread"] else "I'm backing the strongest creators harder again, up to {{top}} each.", dict(top=F(inr(top(new)), "price")))
     if k == "no_mega": s["no_mega"] = True; return replan("No creators with a million followers or more.")
+    if k == "ask":
+        from core import answers
+        if a.get("about") == "sales": return act({"type": "worth"}, s, plan)
+        if a.get("about") == "enough":
+            s, t, f, o, p = act({"type": "budgets"}, s, plan); return s, t + " Whether it's enough depends on your goal. Tell me your profit on one order and I can say if the plan pays for itself.", f, o, p
+        r = answers.answer(a, s, plan)
+        if not r: return act({"type": "other"}, s, plan)
+        if a.get("ids") and a["ids"][0] in BY: s["last"] = a["ids"][0]
+        return same(*r)
+    if k == "max_posts":
+        n = a.get("n"); s["max_posts"] = None if not n or n >= 3 else max(1, int(n)); new = plan_of(s)
+        if n and n < 3 and not compare(plan, new)["money_moved"]: return same("Nobody in this plan gets more than that already.")
+        return replan("No creator gets more than {{k}} now." if s["max_posts"] else "Creators can have up to {{k}} again.", dict(k=F(count(s["max_posts"] or 3, "post"), "you" if s["max_posts"] else "calc")))
+    if k == "cheaper":
+        pr = sorted({r["price_per_post"] for r in plan["picks"]})
+        if len(pr) < 2: return same("Everyone in this plan costs the same per post, so there's no expensive one to remove.")
+        return act({"type": "max_price", "money": pr[-2]}, {**s, "include": [i for i in s["include"] if BY[i]["price"] <= pr[-2]]}, plan)
+    if k == "max_price" and not a.get("money"): s["max_price"] = None; return replan("I've lifted the price cap.")
     if k == "max_price": s["max_price"] = a["money"]; return replan("Nobody over {{mp}} a post.", dict(mp=F(inr(a["money"]), "you")))
     if k == "keep": s["asked"] = True; return same("Good, I'll keep the plan as it is.")
     if k == "summary":
@@ -404,7 +423,7 @@ def act(a, s, plan):
                 else: t += g["t"]
             return same(f"I'd check {join(nm(r['id']) for r in fl)} before spending more. {t} It's something to look into, not proof of anything.", f)
         return same("Nobody in this plan has unusual numbers for their size.")
-    return same("I didn't follow that. You can change the budget, ask why someone is in or out, tell me what to avoid, or ask what could go wrong.")
+    return same("I can't answer that from this plan. I can explain who I chose and why, what could go wrong, or what a change would cost.", {}, [dict(label="How did you choose?", action={"type": "ask", "about": "how_chosen"}), dict(label="What if they flop?", action={"type": "ask", "about": "flop"}), dict(label="Sum up the plan", action={"type": "summary"})])
 
 def outcome(s):
     """After approval: what the chosen creators' next posts really got, and what the trial rule would have done.

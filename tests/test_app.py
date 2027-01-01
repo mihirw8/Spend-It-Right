@@ -45,7 +45,7 @@ def test_every_figure_has_a_source():
     for q in ("cut to 5 lakh", "why not the biggest one?", "what could go wrong?", "how sure are you?", "what did each agent change?", "what about prices?", "only gaming"): r = tell(a, q); walk(r["view"]); walk(r["reply"])
 def test_undo_approve_and_nonsense():
     a = start(); assert tell(a, "undo") == {"do": "undo"} and tell(a, "Looks good, approve it") == {"do": "approve"}
-    r = tell(a, "qwerty"); assert not r["changes"] and "didn't follow" in text(r)
+    r = tell(a, "qwerty"); assert not r["changes"] and "can't answer that" in text(r)
 @pytest.mark.parametrize("act", [{"type": "budget"}, {"type": "budget", "money": -5}, {"type": "include"}, {"type": "zzz"}, {}, {"type": "topics", "set": {"nope": 1}}, {"type": "why_not", "who": "C9999"}])
 def test_bad_actions_do_not_break(act): a = start(); assert C.post("/api/turn", json={"text": "x", "state": a["state"], "action": act}).status_code == 200
 def test_no_handles_or_captions():
@@ -55,7 +55,7 @@ def rested(monkeypatch): monkeypatch.setattr(llm, "_rest_until", 0.0)
 # language model path, with a stand-in client
 def fake(monkeypatch, *replies):
     it = iter(replies); monkeypatch.setattr(llm, "ready", lambda: True); monkeypatch.setattr(llm, "_ask", lambda *a: (_ for _ in ()).throw(x) if isinstance(x := next(it), Exception) else x)
-def A(**k): return llm.Action(**{**dict(type="keep", money_quote=None, money_change=None, creators=[], topics_mode=None, topics=[], risks=[]), **k})
+def A(**k): return llm.Action(**{**dict(type="keep", about=None, posts=None, money_quote=None, money_change=None, creators=[], topics_mode=None, topics=[], risks=[]), **k})
 def test_model_cannot_invent_figures(monkeypatch):
     a = start(); fake(monkeypatch, llm.Reply(actions=[], answer="Expect 5 million views."), llm.Reply(actions=[], answer="Expect {{expected}} views."))
     assert text(tell(a, "Give me one line for my boss")).startswith(f"Expect {fmt.num(a['view']['expected'])} views.")
@@ -123,7 +123,7 @@ def test_plain_requests_never_wait_for_the_model(monkeypatch):
     monkeypatch.setattr(llm, "ready", lambda: True); monkeypatch.setattr(llm, "_ask", lambda *a: pytest.fail("asked the model"))
     for g in U.EXAMPLES: assert C.post("/api/turn", json={"text": g}).json()["view"]["rows"]
     a = start()
-    for q in ("Cut the budget to ₹6,00,000", "Why not the most followed one?", "Compare budgets", "Will it pay for itself?", "₹150", "What could go wrong?", "Make it safer", "What did each agent change?", "How sure are you?", "drop creator 903", "only gaming creators"): a = tell(a, q); assert "didn't follow" not in text(a), q
+    for q in ("Cut the budget to ₹6,00,000", "Why not the most followed one?", "Compare budgets", "Will it pay for itself?", "₹150", "What could go wrong?", "Make it safer", "What did each agent change?", "How sure are you?", "drop creator 903", "only gaming creators"): a = tell(a, q); assert "can't answer that" not in text(a), q
 def test_slow_model_is_cut_off_then_rested(monkeypatch):
     import time
     a = start(); n = []; monkeypatch.setattr(llm, "ready", lambda: True); monkeypatch.setattr(llm, "LIMIT", .2); monkeypatch.setattr(llm, "_ask", lambda *x: n.append(1) or time.sleep(1))
@@ -141,3 +141,33 @@ def test_two_creators_side_by_side():
     a = start(); r = tell(a, "Compare creators 903 and 571"); d = r["card"]; assert d["names"][0].endswith("903") and d["names"][1].endswith("571") and "per thousand" in text(r) and all(len(x) == 2 for _, x in d["rows"]); print(text(r))
     for q in ("creator 903 vs creator 571", "compare creator 903 with 1274", "which is better, creator 903 or 856?"): r = tell(a, q); assert r["card"]["kind"] == "duo"; print(text(r))
     assert tell(a, "drop creators 903 and 571")["state"]["exclude"] == ["C0903", "C0571"]; assert tell(a, "show the history") == {"do": "history"}
+
+# ---------- loosely worded questions ----------
+ASKED = {"posts_each": ["why too many posts from same creator", "why so many posts from one creator?", "why same creator again and again", "why you giving 2 posts to same influencer", "i see the same person many times, why", "reduce number of posts"],
+ "few_creators": ["why so few creators", "why only 10 creators", "too less creators"], "many_creators": ["why so many creators", "why 10 creators"], "expensive": ["why this one costs so much", "why creator 1341 is so expensive"],
+ "money_on_one": ["too much money on one creator", "why so much money to creator 903"], "flop": ["what if they flop", "what if it does not work", "what if creator 1341 flops", "what will happen if creator 903 does not post"],
+ "unspent": ["why not spend everything", "use the full budget", "why is there money left", "why didnt you use the whole 10 lakhs"], "big_names": ["why no big influencers", "why are there no famous creators", "why small creators"],
+ "how_chosen": ["why these creators", "how did you choose them"], "best": ["who is the best creator"], "weakest": ["which one should i remove"], "low_views": ["why views are so low"], "more_views": ["how can i get more views"], "range": ["why is the range so big"],
+ "held": ["why is creator 856 on trial", "why is money on hold"], "what_to_post": ["what should they post", "best hashtag to use"], "when": ["when will i see results"], "topics_why": ["why makeup creators for sunscreen", "why not only skincare creators"],
+ "enough": ["is 10 lakh enough", "should i increase budget"], "next_step": ["what is the next step"], "platform": ["what about instagram"], "names": ["tell me their names"], "audience": ["why creators not from india"], "real": ["is this real data"], "without": ["should i remove creator 903", "what if i remove 903"],
+ "totals": ["how many posts in total", "how much views will i get"], "good_plan": ["is this good plan", "why should i believe you"], "price_how": ["why simulated price"], "vs_famous": ["compare with most followed"], "set_count": ["i want only 5 creators"], "most_money": ["who is getting the most money"], "avoided": ["what did you avoid"], "expected": ["what does expected views mean"], "hello": ["hi"], "thanks": ["thanks"]}
+def test_loose_questions_get_a_direct_answer_and_change_nothing():
+    a = start()
+    for k, L in ASKED.items():
+        for q in L:
+            hit = U.sure_reply(q, a["state"]); assert hit and hit[0].get("about") == k, (q, hit)
+            r = tell(a, q); t = text(r); assert r["view"]["budget"] == a["view"]["budget"] and [c["id"] for c in r["view"]["rows"]] == [c["id"] for c in a["view"]["rows"]], q
+            assert "can't answer that" not in t and "{{" not in t and "\u2014" not in t, (q, t)
+def test_offered_change_matches_what_was_promised():
+    a = start(); r = tell(a, "why too many posts from same creator"); o = r["offers"][0]; assert o["label"] == "One post each"
+    b = C.post("/api/turn", json={"text": o["label"], "state": r["state"], "action": o["action"]}).json(); assert all(c["posts"] == 1 for c in b["view"]["rows"]) and fmt.num(b["view"]["expected"]) in text(r)
+    assert tell(b, "cut the budget to 8 lakh")["state"]["max_posts"] == 1 and tell(a, "max 2 posts per creator")["state"]["max_posts"] == 2
+def test_should_and_what_if_look_ahead_without_changing():
+    a = start()
+    for q in ("what if i give only 5 lakh", "should i remove creator 903", "should i spread it more", "what if i remove 903"): r = tell(a, q); assert {k: v for k, v in r["state"].items() if k != "last"} == {k: v for k, v in a["state"].items() if k != "last"}, q
+def test_model_sends_questions_to_worked_answers(monkeypatch):
+    a = start(); q = "honestly I am looking at this list and it feels like the very same faces keep coming up over and over"; assert U.sure_reply(q, a["state"]) is None
+    fake(monkeypatch, llm.Reply(actions=[A(type="question", about="posts_each")], answer="They are good.")); t = text(tell(a, q)); assert "second post" in t and "They are good" not in t
+    fake(monkeypatch, llm.Reply(actions=[A(type="exclude", creators=["C0903"])], answer=None)); assert not tell(a, "should I really be dropping that beauty person 903 from my list or is it better to hold on")["state"]["exclude"]
+def test_bare_numbers_are_creators_only_when_they_can_be():
+    assert U.ids_in("why not 1274") == ["C1274"] and not U.ids_in("make the budget 950") and not U.ids_in("i make 250 profit per order") and not U.ids_in("why you left 3000")

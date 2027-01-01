@@ -33,6 +33,8 @@ def ids_in(t):
     """Creator numbers: 'C1365', 'creator 85', 'creators 85 and 1365'. Never the digits inside an amount of money."""
     found = re.findall(r"\bC-?(\d{1,4})\b", t, re.I)
     for m in re.finditer(r"\bcreators?\s+((?:(?:and|,|&|number|with|vs\.?|versus|or)?\s*\d{1,4}\b(?!,?\d|\s*(?:k\b|lakh|%))\s*)+)", t, re.I): found += re.findall(r"\d+", m[1])
+    from core.brain import BY  # a bare "903" counts only when a creator has that number and nothing makes it an amount, a year or a count
+    found += [x for x in re.findall(r"(?<![\d,.₹$#/])(?<!rs )(?<!rs\. )(?<!inr )\b(\d{3,4})\b(?![,.]?\d|\s*(?:k\b|l\b|lakh|%|rs\b|rupees|/-|thousand|crore|views|followers|posts|left|unspent|profit|per\b|orders?|sales|each))", t, re.I) if f"C{int(x):04d}" in BY and not 2015 <= int(x) <= 2030 and not re.search(r"budget|spend|profit|margin|left|make|earn|cost (?:me|us)|charges?\b|under|below|above|max\w*|cap\b", t, re.I)]
     return list(dict.fromkeys(f"C{int(x):04d}" for x in found))
 _ORDER = r"orders?|sales?|units?|bottles?|packs?|pieces?|items?|customers?|tubes?|boxes|box|one sold"
 def profit_in(text):
@@ -83,24 +85,112 @@ def goal(text):
     who = re.search(r"\b(?:for|to|reach\w*|aimed at|target\w*)\s+((?!₹|rs|\d|a |our )[a-z][\w\- ]{2,40}?)(?=\s+(?:and|with|who|on|in|we|for|using|budget)\b|[,.;]|$)", text, re.I)
     return {"type": "goal", "product": m[1].strip() if m else None, "audience": who[1].strip() if who else None, "topics": tp, "avoid": risks_in(neg[1]) if neg else [], "money": money(text)}
 
-def reply(text, state):
+_CR = r"(?:creators?|influencers?|people|persons?|ones?|guys?|accounts?|names?)"
+_SAME = rf"(?:same|one|each|every|single|this|a|per) (?:\w+ )?{_CR}|(?:them|him|her|each|everyone)\b|creators?\b"
+# Loosely worded questions about the plan -> an id in core/answers.py. First match wins, so narrow ones come first.
+ASK = [("totals", r"how (?:many|much) (?:total )?(?:posts?|videos?|views?|creators?|influencers?|people|reach|money)\b.{0,24}(?:total|overall|in all|will i|will we|do i|do we|are there|altogether|get|is (?:being )?spent|in (?:this|the) plan)?\??$"), ("expected", r"(?:what|explain).{0,30}\b(?:means?|meaning)\b|what (?:is|are) (?:an? |the )?(?:expected views?|range|trial|hold)\b"),
+ ("good_plan", r"(?:is|are) (?:this|it|that|the plan)\b.{0,12}\b(?:good|best|right|correct|fine|ok|okay|optimal)\b|good plan|best plan|why should i (?:believe|trust|accept|approve|use)|what.?s (?:good|special|so good)|why (?:is )?this plan\b"),
+ ("most_money", rf"(?:who|which|whom).{{0,24}}\b(?:most|highest|biggest|more|max\w*) (?:money|budget|amount|paid|share|spend|payment)|biggest (?:bet|share|spend)"),
+ ("vs_famous", r"(?:compare|better than|versus|vs|against|instead of).{0,30}(?:most.followed|famous|popular|celebrit|big (?:names?|creators?|influencers?))"),
+ ("avoided", r"what .{0,12}\b(?:avoid\w*|reject\w*|filter\w*|skip\w*|leave out|left out)\b|who .{0,12}\b(?:avoid\w*|reject\w*|filter\w*|skip\w*|leave out|left out)\b"),
+ ("price_how", r"simulated|how .{0,10}(?:price|cost|rate)s?\b.{0,16}(?:decid|calculat|set|made|work|come)|(?:price|rate|cost)s? .{0,8}(?:real|actual|fake)|where .*(?:price|rate)s?\b"),
+ ("hello", r"^(?:hi+|hello|hey|hii+|namaste|good (?:morning|evening|afternoon))\b.{0,12}$"), ("thanks", r"^(?:thanks?|thank you|thx|ok(?:ay)?|cool|great|nice|got it|fine|good)\b[\w ,!.]{0,16}$"), ("help", r"what can (?:you|i) (?:do|ask)|who are you|how does this work|^help\b"),
+ ("what_to_post", r"hash ?tags?|what .{0,24}\b(?:post|make|create|say|content|video|script|do in)\b(?! if)|(?:content|video|post) ideas?|script|hash ?tags?|which (?:content|video|topic)s? .*(?:post|make)"),
+ ("platform", r"instagram|\binsta\b|reels|youtube|shorts\b|facebook|linkedin|snapchat|other platform"),
+ ("names", r"(?:real|actual|their|tell|give|show|know|see|what are).{0,14}\bnames?\b|who are (?:these|they|the)|contact (?:them|these|the|detail)|their (?:profile|handle|number|email)|identity"),
+ ("audience", r"who (?:will|would|can) (?:see|watch|view)|(?:not|aren.?t|all|any) (?:from |in )?india\w*|indian (?:creators?|influencers?|audience|people)|(?:audience|viewers?|followers?).{0,20}(?:age|gender|from|city|country|location|india\w*|who)|are (?:they|these|the creators) (?:from )?india\w*|which (?:city|country)|\b(?:boys|girls|male|female|women|men)\b"),
+ ("sales", r"\bsales?\b|sell more|\brevenue|\bconver(?:t|sion)|will (?:people|they|anyone) buy"),
+ ("held", r"on hold|held|holding|on trial|trial|test post|pilot|why .*\bwait"),
+ ("posts_each", rf"(?:too many|so many|many|more than one|multiple|several|two|three|\b[23]|repeat\w*|again).{{0,12}}\b(?:posts?|videos?|times?|content)\b(?!.*\bmore (?:posts?|videos?) (?:from|for|to)\b)|(?:posts?|videos?).{{0,20}}\b(?:from|by|for|with|to|of) (?:{_SAME})|same {_CR}.{{0,30}}(?:again|repeat|many|post|twice|thrice|multiple)|repeat(?:ing|ed)? (?:the )?same|same {_CR}$"),
+ ("many_creators", rf"(?:so|too|that) many {_CR}|why (?!only|just)(?:\w+ )?\d+ {_CR}"), ("few_creators", rf"(?:so|too|very|such|just|only) (?:few|less|little|\d+|a few) {_CR}|(?:few|less|only \d+) {_CR}|why not more {_CR}|not enough {_CR}|(?:why|more) .*(?:more|other) {_CR}\?"),
+ ("expensive", r"(?:so|too|very|this|that|much|more|is|are) (?:expensive|costly|pricey|high price|overpriced)|costs? (?:so|too|very|that|this)? ?(?:much|high|more)|costing|charg\w+ (?:so|too)|why .*\b(?:price|cost|rate|expensive|costly)\b"),
+ ("money_on_one", rf"(?:(?:so|too|this|that) much|most(?: of)?|more|all|big|large|huge|half).{{0,16}}\b(?:money|budget|amount|spend\w*|paid|pay\w*|share|part)\b.{{0,24}}(?:{_SAME}|creator)|(?:paying|giving|spending) .{{0,10}}(?:so|too) much|depend\w* on (?:one|few|single)|all (?:the |my |our )?eggs"),
+ ("unspent", r"(?:money|budget|rupees|amount|₹ ?[\d,]+|\b\d[\d,]* ?\w*) .{0,10}(?:left|remain\w*|unspent|unused|not (?:spent|used))|left ?over|unspent|unused|(?:you|u) left|(?:spend|use|using|spent) .{0,12}(?:everything|all|full|whole|entire|total|complete)|(?:full|whole|entire|complete) (?:budget|money|amount)|(?:remaining|balance) (?:money|budget|amount)"),
+ ("big_names", r"why .*\b(?:no|not|don.?t|didn.?t|isn.?t|aren.?t|without)\b.*\b(?:big|famous|popular|celebrit\w*|large|mega|known)\b(?!.*most)|(?:small|unknown|tiny|micro|random|less followers|low followers|unpopular)\b.{0,20}\b(?:creators?|accounts?|influencers?|people|followers|ones|guys)|(?:no|any) (?:big|famous|popular|known) (?:name|creator|influencer|celebrit)\w*\?|nobody knows"),
+ ("flop", r"\b(?:flops?|fails?|failed|failure)\b|(?:does|do|did|is|are|will|don.?t|doesn.?t|didn.?t|not|won.?t).{0,14}\b(?:not|n.t)? ?(?:work(?:s|ing)?|perform\w*|deliver)\b(?! best)|lose (?:my|our|the|all|money)|get (?:no|less|low|few) views|goes? wrong with|waste[sd]?\b|back ?up plan|plan b\b"),
+ ("guarantee", r"guarant\w*|promise|100 ?%|for sure|are you (?:certain|sure)|definitely"),
+ ("range", r"range|(?:so|too|such a?) (?:big|wide|large|huge) (?:gap|difference|spread)|between .* and .*why|why .*\b(?:low end|high end)"),
+ ("low_views", r"(?:views?|reach|result|number).{0,12}\b(?:so|too|very|is|are|this|that)\b.{0,6}\b(?:low|less|small|few|bad|poor)|(?:so|too|very|only|such) (?:low|less|few|small) .{0,8}(?:views?|reach|result)|why only .{0,10}views"),
+ ("more_views", r"(?:more|increase|improve|better|higher|boost|maximi[sz]e|double).{0,14}\b(?:views?|reach|results?|plan|performance|this)\b|how (?:can|do|to) .*\bimprove"),
+ ("real", r"\b(?:real|actual|genuine|true|made ?up|dummy|sample|live|latest|recent|old|outdated|2025)\b.{0,16}(?:data|numbers?|creators?|views?|posts?|people|info\w*|date)?\??$|where .*(?:data|numbers?|come from|get)|(?:data|numbers?) .{0,8}\b(?:real|from|old|true|fake)|which data|what data|data ?set"),
+ ("weakest", rf"weak\w*|worst {_CR}|(?:which|who|whom|what) .{{0,24}}(?:remove|drop|cut|skip|avoid|leave out)|least (?:useful|value|good|effective)|lowest"), ("best", rf"(?:best|strongest|safest|top|favou?rite|most important) {_CR}|(?:who|which).{{0,20}}\b(?:best|strongest|safest|top|most views|recommend\w*)\b"),
+ ("when", r"^when\b|how (?:long|soon|many days)|what time|best (?:time|day)|which (?:day|date)|how much time|timeline|schedule|day 7|seven days|7 days"),
+ ("enough", r"(?:budget|money|₹ ?[\d.,]+|\d+ ?(?:lakhs?|k|l|crores?)).{0,14}\b(?:enough|ok(?:ay)?|sufficient|too (?:much|low|less|high|little))\b|(?:should|shall|do) (?:i|we) .{0,16}(?:increase|raise|reduce|decrease|cut|change|spend|add) .{0,14}(?:budget|money|more|less)|enough (?:budget|money)|how much (?:should|do) (?:i|we) (?:spend|need)"),
+ ("next_step", r"next step|what (?:now|next)|what (?:should|do|to) (?:i|we)?\s*do (?:now|next|after)|how (?:do|can|to) .{0,10}\b(?:book|hire|start|proceed)\b|after (?:this|approv\w*)"),
+ ("how_chosen", rf"how (?:did|do|are|were|you|have) .{{0,20}}\b(?:cho(?:o|)se|chosen|pick\w*|select\w*|decid\w*|made|make)\b|why (?:did you |you |have you )?(?:cho(?:o|)se|pick\w*|select\w*|(?:only )?(?:these|those|them|this))\b(?! (?:one|creator|person|guy|influencer|much)\b)|on what basis|criteria|what basis|why (?:should i|would i) (?:pay|choose|pick|trust) (?:them|these)|what (?:is|are) (?:the )?(?:reason|logic)")]
+def ask(text, state):
+    """The plan question this message is really asking, or None."""
+    t = re.sub(r"[’`]", "'", text.lower()).strip(" .!"); ids = ids_in(t)
+    if re.search(r"\b(?:this|that) (?:one|creator|person|guy|influencer)\b|\b(?:him|her|he|she)\b", t) and not ids and state.get("last"): ids = [state["last"]]
+    if re.search(r"what did .*(?:agent|audit|trend|intel)|evidence|compare|\bvs\b|most.followed|break.?even|pay for itself|per (?:1,?000|thousand)|suspicious|fake|\bbots?\b", t) and not re.search(r"most.followed|(?:price|rate|cost)s?\b.*fake|(?:better than|vs|versus) .*(?:famous|popular|celebrit|big)", t): return None
+    if ids and re.search(r"^(?:should|shall|do) (?:i|we) .*\b(?:remove|drop|cut|skip|avoid|keep|use)\b|what (?:if|happens if|will happen if|would happen if) .*\b(?:remove|drop|cut|skip|without|leave out)|what (?:about|happens) without", t): return {"type": "ask", "about": "without", "ids": ids}
+    if ids and re.search(r"^(?:is|are|was|will|does) .*\b(?:good|ok|okay|worth|safe|right|best|reliable|work|risky)\b", t): return {"type": "why", "who": ids[0]}
+    if ids and re.search(r"what .*\bif\b.*(?:doesn.?t|does not|don.?t|do not|won.?t|will not|refuses?|says? no|cancels?|quits?|stops?|leaves?|disappears?|late)\b", t): return {"type": "ask", "about": "flop", "ids": ids}
+    if ids and re.search(r"only (?:one|1|a single) (?:post|video)|(?:one|1|single) (?:post|video) only", t): return {"type": "ask", "about": "posts_each", "ids": ids}
+    if re.search(r"(?:don.?t|do not|not|never) (?:put|give|spend|keep) (?:all|most|too much|so much).{0,30}\b(?:in|on|to|for)\b", t): return {"type": "spread", "on": True}
+    if re.search(rf"^(?:please )?add (?:one|a|1|some|few|a few|two|2)? ?(?:more|another|other|new|extra)? ?{_CR}$", t): return {"type": "ask", "about": "few_creators", "ids": []}
+    if re.search(rf"(?:want|need|add|give me|get) (?:some |more |a )?(?:famous|popular|known|big|celebrity)", t): return {"type": "ask", "about": "big_names", "ids": []}
+    if re.search(r"(?:what|if) .*\b(?:views?|result|reach)\b.*\b(?:less|lower|below|under|low|bad)\b", t) and not ids and "if" in t.split(): return {"type": "ask", "about": "flop", "ids": []}
+    if ids and re.search(r"^why .*\b(?:check\w*|suspicious|flag\w*|doubt\w*)\b", t): return {"type": "ask", "about": "held", "ids": ids}
+    if ids and re.search(r"how much .*\b(?:cost|charge|price|take|paid|pay|get)", t): return {"type": "ask", "about": "expensive", "ids": ids}
+    if re.search(r"(?:reduce|cut|lower|decrease|fewer|less) (?:the )?(?:number of |no\.? of |count of )?posts?\b", t) and not ids: return {"type": "ask", "about": "posts_each", "ids": []}
+    if re.search(rf"(?:want|need|keep|use|have|take|pick|make it|only|just) (?:only |just )?(?:\d+|one|two|three|four|five|six|seven|eight) {_CR}$", t) and not ids and not re.search(r"\bwhy\b|how come", t): return {"type": "ask", "about": "set_count", "ids": [], "n": int(next(iter(re.findall(r"\d+", t)), 0)) or next((i for i, w in enumerate("zero one two three four five six seven eight".split()) if re.search(rf"\b{w}\b", t)), 0)}
+    if re.search(r"(?:will|would|do|can|could) (?:i|we) .{0,10}\b(?:profit|earn|make money|lose money|benefit)\b", t): return {"type": "worth"}
+    if ids and re.search(r"^(?:give|put|add|pay|want|i want|can (?:we|i|you) (?:give|get|have|add)|get|need|increase).{0,20}\bmore\b|^more (?:posts?|money|videos?)|\bmore (?:posts?|videos?|money) (?:from|for|to|with)", t): return {"type": "ask", "about": "more_for", "ids": ids}
+    tp = state.get("topics") or {}; named = topics_in(t)
+    if re.search(r"^why\b|^how come|\bwhy\b", t) and named and not ids and re.search(r"creators?|influencers?|people|only|not|for|topics?", t) and not re.search(r"posts?\b|money|budget", t) and any(k in tp for k in named): return {"type": "ask", "about": "topics_why", "ids": []}
+    q = re.search(r"\?|^(?:why|what|how|who|whom|which|when|where|is|are|was|will|would|can|could|do|does|did|should|shall|am|if)\b|\bwhy\b|\b(?:too|so) (?:much|many|few|low|less|high|expensive|costly|big|wide)\b", t)
+    for k, rx in ASK:
+        if (q or k in ("hello", "thanks", "help", "unspent", "money_on_one", "posts_each", "next_step", "real", "more_views", "vs_famous", "what_to_post", "audience", "platform", "names", "price_how", "avoided")) and re.search(rx, t): return {"type": "ask", "about": k, "ids": ids}
+    return None
+_NUMW = {"one": 1, "single": 1, "1": 1, "once": 1, "two": 2, "2": 2, "twice": 2, "three": 3, "3": 3}
+def post_limit(t):
+    """"One post each", "max 2 posts per creator", "only one video from every creator"."""
+    m = re.search(r"\b(one|single|1|two|2|three|3)\s+(?:posts?|videos?)\b.{0,12}\b(?:each|per|every|from (?:each|every|one|a)|by each|for each|only|max\w*)\b", t) or re.search(r"\b(?:max\w*|only|just|at most|limit\w*|not more than|no more than|up to)\b.{0,14}\b(one|single|1|two|2|three|3)\s+(?:posts?|videos?)", t)
+    return None if not m or re.search(r"\bwhy\b|what if|\bhow\b|^(?:is|are|was|does|do you|did)\b", t) else _NUMW[m[1]]
+
+def compound(text): return bool(re.search(r"(?:,|\band\b|\bbut\b|\bthen\b|\.) .*\b(?:cut|reduce|add|remove|drop|make|change|increase|use|set|give|spend)\b", text, re.I))
+def hold(text, actions):
+    """"Should I" and "what if" ask for a look ahead, not a change. Turn the change into the answer about it."""
+    if not re.search(r"^\W*(?:so |and |but |ok |okay )?(?:what if|what happens|what will happen|what would|should|shall|why|would it|is it (?:better|good|ok)|suppose)\b", text, re.I): return actions
+    out = []
+    for a in actions:
+        if a["type"] == "budget": a = {"type": "budgets", "amounts": [a["money"]]}
+        elif a["type"] == "exclude": a = {"type": "ask", "about": "without", "ids": a["ids"]}
+        elif a["type"] == "include" and a.get("ids"): a = {"type": "why_not", "who": a["ids"][0]}
+        elif a["type"] == "spread": a = {"type": "ask", "about": "flop" if re.search("risk|safe", text, re.I) else "few_creators", "ids": []} if a.get("on") else {"type": "ask", "about": "many_creators", "ids": []}
+        elif a["type"] == "max_posts": a = {"type": "ask", "about": "posts_each", "ids": []}
+        elif a["type"] == "no_mega": a = {"type": "ask", "about": "big_names", "ids": []}
+        elif a["type"] in ("max_price", "cheaper"): a = {"type": "ask", "about": "expensive", "ids": []}
+        out.append(a)
+    return out
+def reply(text, state): return hold(text, _reply(text, state))
+def _reply(text, state):
     """Any later message. Order matters: specific asks first, open questions last."""
     t = text.lower().strip(); ids = ids_in(t); A = []
     if re.search(r"^(undo|go back|revert)|\bprevious plan\b", t): return [{"type": "undo"}]
     if re.search(r"^(approve|approved|looks good|go ahead|ship it|lock it|yes,? approve|i approve)\b", t) and len(t) < 60: return [{"type": "approve"}]
     if re.search(r"\b(anyway|put (them|her|him) in|include (them|her|him)|add (them|her|him))\b", t) and not ids and state.get("last"): return [{"type": "include", "ids": [state["last"]]}]
+    n = post_limit(t)
+    if n: return [{"type": "max_posts", "n": n}]
+    if re.search(r"(?:remove|drop|cut|no|avoid|without|skip|take out) (?:the |all |any |all the )?(?:most )?(?:expensive|costly|pricey|dear)", t): return [{"type": "cheaper"}]
+    if re.search(r"explain|summar|\bboss\b|simpl(?:e|y) (?:words|terms|language)|short version|i (?:don.?t|do not|didn.?t) (?:understand|get it)", t) and not ids and not re.search(r"\bwhy\b", t): return [{"type": "summary"}]
+    hit = ask(text, state)
+    if hit: return [hit]
     if len(ids) > 1 and re.search(r"\b(compare|vs|versus|or|better|between|difference)\b", t) or len(ids) == 1 and state.get("last") and state["last"] != ids[0] and re.search(r"\bcompare\b", t):
         return [{"type": "duo", "ids": (ids + [state.get("last")])[:2]}]
     if re.search(r"\bhistory\b|what (?:have|did) (?:we|i) change|how did we get here|earlier versions|all (?:the )?(?:versions|changes)", t): return [{"type": "history"}]
     m = re.search(r"evidence|what did .*\b(?:check|find|found|look at)|show (?:me )?(?:the )?(?:auditor|scout|intel)", t) and re.search(r"(audit)|(trend|scout)|(intel|forecast)", t)
     if m: return [{"type": "evidence", "agent": "auditor" if m[1] else "trend" if m[2] else "intel"}]
     if re.search(r"why not|why didn'?t|why (?:isn'?t|aren'?t)|what about|why (?:did you )?(?:skip|leave|left|drop)", t):
+        if not ids and not re.search(r"big\w*|most.followed|famous|popular|celebrit|larger|largest|followers|creators?|them|him|her|someone|anyone|others?|next|^why not\W*$", t): return [{"type": "other"}]
         who = ids[0] if ids else "biggest" if re.search(r"big\w*|most.followed|famous|popular|celebrit|larger|largest|followers", t) else "next"
         return [{"type": "why_not", "who": who}]
     if ids and re.search(r"\b(why|explain|tell me|about|how come)\b", t): return [{"type": "why", "who": ids[0]}]
-    if ids and re.search(r"\b(drop|remove|without|exclude|take out|don'?t (?:want|like|use)|cut|not)\b", t): return [{"type": "exclude", "ids": ids}]
+    if ids and re.search(r"\b(drop|remove|without|exclude|take out|replace|change|swap|don'?t (?:want|like|use)|cut|not)\b", t): return [{"type": "exclude", "ids": ids}]
     if ids and re.search(r"\b(add|include|put|use|back|want|keep)\b", t): return [{"type": "include", "ids": ids}]
     p = percent(t); m = money(t); B = state["budget"]
+    if re.search(r"^(?:why|is|are|should|will|does|did)\b", t) and not re.search(r"spread|safer|trend|growing|price|cost|rate|charge|suspicious|fake|bots?|audit|sure|accura|risk|wrong|worry|worth|pay|break|best|trust|prove|reliab|tested", t): return [{"type": "other"}]
     if re.search(FAIR, t): return [{"type": "fair_fee", "ids": ids}]
     if re.search(PAYS, t): return [{"type": "worth"}]
     if re.search(r"compar\w*.*(?:budget|lakh|amount|spend)|(?:other|different) budgets?|what (?:would|could|can|will|does|do) .*(?:get|buy|give|bring)", t) and (m or "budget" in t): return [{"type": "budgets", "amounts": amounts(t)}]
@@ -143,7 +233,11 @@ def sure_goal(text):
     return g if g["product"] and topics_in(g["product"]) and g["audience"] and topics_in(g["audience"]) else None
 def sure_reply(text, state):
     """Short, plain requests the rules always read correctly. Anything longer or more open goes to the language model."""
+    hit = ask(text, state)
+    if compound(text): hit = None  # two asks in one: let the model take both
+    if hit and len(text.split()) <= 12 and reply(text, state) == [hit]: return [hit]
     if len(text.split()) > 9 or re.search(r"\b(explain|summar\w*|boss|write|email|pitch|should|better|instead of|because|if)\b", text, re.I): return None
-    A = reply(text, state)
+    A = reply(text, state); question = re.search(r"\?|^(?:why|what|how|who|which|when|where|is|are|will|would|can|could|do|does|did|should)\b|\bwhy\b", text, re.I)
+    if question and any(a["type"] in ("budget", "spread", "no_mega", "exclude", "include", "avoid", "topics", "max_price", "prices") for a in A): return None  # a question shouldn't change the plan on a guess
     if any(a["type"] == "other" for a in A) or (any(a["type"] == "topics" for a in A) and not re.search(r"\b(only|focus|creators?)\b", text, re.I)): return None
     return A
