@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Spend It Right</title>
 <meta name="description" content="Say what you're launching and what you can spend. Get a creator plan you can question, change and approve.">
-<meta name="theme-color" content="#8c1a5b">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%238c1a5b'/%3E%3Cpath d='M9 8h14M9 13h14M9 8h5a5 5 0 0 1 0 10H9l9 7' fill='none' stroke='%23fff' stroke-width='2.6'/%3E%3C/svg%3E">
+<meta name="theme-color" content="#2f2a7d">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232f2a7d'/%3E%3Cpath d='M9 8h14M9 13h14M9 8h5a5 5 0 0 1 0 10H9l9 7' fill='none' stroke='%23fff' stroke-width='2.6'/%3E%3C/svg%3E">
 <link rel="preload" href="/fonts/anek-latin-latin-wdth-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/style.css">
 </head>
@@ -24,6 +24,7 @@
 </main>
 <div id="work" hidden>
   <header><span class="mark">Spend It Right</span><button id="fresh" class="quiet">New plan</button><button id="saved" class="quiet" disabled></button><button id="undo" class="quiet" disabled>Undo</button><button id="approve">Approve plan</button></header>
+  <div id="tabs" role="tablist" aria-label="Sections of the plan"></div>
   <main id="plan" aria-live="off"></main>
   <section id="dock" aria-label="Talk to your planner">
     <div id="log" role="log" aria-label="Conversation"></div>

@@ -106,3 +106,19 @@ def test_T13_every_figure_has_a_source_in_new_answers():
             for g in L: assert g["s"] in say.SOURCES if "v" in g else not __import__("re").search(r"\d", g["t"].replace("creator ", "").translate({}) if not __import__("re").search(r"creator \d+", g["t"]) else ""), g
 def test_T20_no_data_means_no_plan():
     assert "ask" in C.post("/api/turn", json={"text": "qwerty asdf, ₹10 lakh, I want sales"}).json()
+
+# ---------- the Business section ----------
+def box(r, g, **v): return act(r, type="figures", group=g, values=v)
+def nums(r, g): return {x["label"]: x["fig"]["v"] for x in r["view"]["business"][g]["big"]}
+def test_business_boxes_do_the_same_sums_as_chat():
+    a = start(); assert not any(a["view"]["business"][g]["big"] for g in cmo.FIELDS) and len(a["view"]["agents"]) == 3
+    t = box(a, "target", target="5 lakh", aov="500", rate="0.3"); assert nums(t, "target")["Orders needed"] == "1,000" and nums(t, "target")["Views needed"] == "3.3M" and t["state"]["budget"] == 1e6 and t["state"]["asking"] is None
+    c = tell(tell(tell(a, "I want ₹5 lakh in sales"), "₹500"), "0.3 orders per 1,000 views"); assert nums(c, "target") == nums(t, "target")
+    p = box(t, "pay", profit="₹150", rate="2"); assert nums(p, "pay")["Short by"] == "₹4,56,000" and p["view"]["business"]["pay"]["keep"] and p["state"]["target"] == 5e5
+    l = box(a, "leak", views="1,00,000", clicks="500", orders="5"); assert nums(l, "leak") == {"Viewers who clicked": "0.5%", "Clickers who ordered": "1.0%"} and len(l["view"]["business"]["leak"]["steps"]) == 3 and l["state"]["rate"] == pytest.approx(.05)
+def test_business_boxes_refuse_rubbish_and_can_be_emptied():
+    a = box(start(), "pay", profit="150", rate="2")
+    for g, v in (("pay", {"profit": "lots", "rate": "2"}), ("pay", {"profit": "-5", "rate": "2"}), ("pay", {"profit": "150", "rate": "99999"}), ("zzz", {})): r = box(a, g, **v); assert r["state"]["profit"] == 150 and r["state"]["rate"] == 2
+    assert "don't fit together" in text(box(a, "leak", views="100", clicks="500", orders="5")); r = box(a, "leak", views="100", clicks="500", orders="5"); assert r["state"]["rate"] == 2 and not r["state"]["seen"]
+    r = box(a, "pay", profit="", rate=""); assert r["state"]["profit"] is None and r["state"]["rate"] is None and not r["view"]["business"]["pay"]["big"]
+    same = box(box(a, "leak", views="100000", clicks="500", orders="5"), "pay", profit="200", rate="0.05"); assert same["state"]["ctr"] == .005  # an untouched rate box keeps the two steps behind it

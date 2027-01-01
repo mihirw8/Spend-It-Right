@@ -5,10 +5,11 @@ const SRC = { you: "You told me this", model: "Predicted by our trained model", 
 // every figure arrives with its source, so it can always be questioned
 const say = segs => (segs || []).map(g => g.v === undefined ? esc(g.t) : `<button type="button" class="fig s-${esc(g.s)}" data-src="${esc(g.s)}">${esc(g.v)}</button>`).join("");
 const words = segs => (segs || []).map(g => g.v ?? g.t).join("");
-const HUES = ["#8fd0f0", "#f7b3d2", "#cfe08a", "#f6bd8f", "#cabdf7", "#9fe0cf"];
+const HUES = ["#b4bffb", "#f2bcd9", "#d8c6fb", "#a9d2f3", "#d3d6e6", "#e6b9c0"];
 const EX = ["We're launching a sunscreen for college students and we have ₹10 lakh.", "A budget gaming headset for students. We can spend ₹8 lakh, and nothing violent please.", "High-protein snack bars for working adults, ₹5 lakh."];
-const MINE = "spend-it-right-v2";
-let cur = null, past = [], talk = [], goal = null, approved = null, real = null, busy = false, openRows = new Set(), showAll = false, testsOpen = false, aimOpen = false;
+const MINE = "spend-it-right-v3";
+let cur = null, past = [], talk = [], goal = null, approved = null, real = null, busy = false, openRows = new Set(), showAll = false, aimOpen = false, tab = "overview", draft = {};
+const TABS = [["overview", "Overview"], ["creators", "Creators"], ["business", "Business"], ["risks", "Risks and proof"], ["memo", "Memo and briefs"]];
 
 /* opening screen */
 { let d = ""; const N = 26; for (const [R, A, n, c] of [[196, 88, 9, N], [92, 22, 14, 12]]) for (let k = 0; k < c; k++) { let p = ""; for (let i = 0; i <= 540; i++) { const t = i * Math.PI / 270, r = R + A * Math.sin(n * t + k * 2 * Math.PI / c) * Math.cos(k * Math.PI / c * 2); p += (i ? "L" : "M") + (r * Math.cos(t)).toFixed(1) + " " + (r * Math.sin(t)).toFixed(1); } d += `<path d="${p}Z"/>`; } $("#rosette").innerHTML = d; }
@@ -29,7 +30,7 @@ async function begin() {
   try {
     const r = await post("/api/turn", { text, goal });
     if (r.ask) { goal = r.goal; ask(r.ask); $("#goal-text").value = ""; $("#goal-text").placeholder = "Type your answer"; $("#goal-text").focus(); }
-    else { cur = r; past = []; talk = []; approved = null; real = null; goal = null; openRows.clear(); showAll = false; scrollTo(0, 0); draw(); }
+    else { cur = r; past = []; talk = []; approved = null; real = null; goal = null; openRows.clear(); showAll = false; tab = "overview"; draft = {}; scrollTo(0, 0); draw(); }
   } catch { ask("I couldn't reach the planner. Check your connection and try again."); }
   busy = false; $("#goal-go").disabled = false; $("#goal-go").textContent = "Plan it";
 }
@@ -53,7 +54,7 @@ function hues(v) { const o = {}; for (const r of [...v.rows].sort((a, b) => b.am
 const CHEV = '<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3 6l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.2"/></svg>';
 function row(r, hue, ch) {
   const isNew = ch?.added.some(x => x.id === r.id), moved = ch?.changed.find(x => x.id === r.id), o = openRows.has(r.id);
-  return `<article class="row" id="r-${esc(r.id)}"><div class="txt"><h3><i class="dot" style="--c:${hue[r.topic]}"></i>${esc(r.name)}${r.decision === "pilot" ? '<span class="tag">Trial first</span>' : ""}${r.fair?.over ? '<span class="tag over">Costs more than it makes you</span>' : ""}${r.asked ? '<span class="tag">You asked</span>' : isNew ? '<span class="tag new">New</span>' : ""}<small>${esc(r.followers)} followers</small></h3>
+  return `<article class="row" id="r-${esc(r.id)}"><div class="txt"><h3><i class="dot" style="--c:${hue[r.topic]}"></i>${esc(r.name)}${r.decision === "pilot" ? '<span class="tag">Trial first</span>' : ""}${r.fair?.over ? '<span class="tag over">Costs more than it makes you</span>' : ""}${r.asked ? '<span class="tag new">You asked</span>' : isNew ? '<span class="tag new">New</span>' : ""}<small>${esc(r.followers)} followers</small></h3>
   <div class="words"><p>${say(r.why)}</p><p class="brief">${esc(r.ask)}${(r.tags || []).map(t => `<span>${esc(t)}</span>`).join(" ")}</p>${r.flag?.length ? `<p class="flag">${say(r.flag)}</p>` : ""}${r.doubt ? `<p class="doubt">${say(r.doubt)}</p>` : ""}</div></div>
   <div class="num a"><b>${esc(r.amount_text)}</b><small>${r.posts} post${r.posts > 1 ? "s" : ""}${r.held ? `, ${esc(r.held_text)} held` : ""}${moved ? `<br>was ${esc(moved.frm)}` : ""}</small></div>
   <div class="num v"><b>${esc(r.views)}</b><small>views</small></div>
@@ -72,28 +73,53 @@ function draw() {
   document.body.classList.toggle("done", approved); const v = cur.view, ch = approved ? null : cur.changes, hue = hues(v), P = $("#plan"), keep = $(".strip"), few = showAll || v.rows.length <= 9 ? v.rows : v.rows.slice(0, 8);
   const ph = v.placeholders.map(p => PH[p]).filter(Boolean), names = xs => xs.map(x => `${esc(x.name)} (${esc(x.text)})`).join(", ");
   const held = v.rows.filter(r => r.held), sample = v.rows[0];
-  P.innerHTML = (approved ? `<section class="signed"><h1>Approved: ${esc(v.spent_text)} across ${v.rows.length} creator${v.rows.length > 1 ? "s" : ""}.</h1>
-    <ol><li>Get real quotes before you book. The prices here are simulated.</li><li>Book the first post with each creator and count views after seven days.</li>${sample ? `<li>${say(sample.stop).replace("If the first post gets", `For ${esc(sample.name)}, if the first post gets`)} Each creator below has their own mark.</li>` : ""}${held.length ? `<li>Keep ${esc(v.held_text)} back until the trial posts report.</li>` : ""}</ol>
-    <div>${v.can_replay && !real ? '<button type="button" data-do="replay">See what really happened</button>' : ""}<button type="button" class="alt" data-do="memo">Memo for the CEO or CFO</button><button type="button" class="alt" data-do="copy">Copy the plan</button><button type="button" class="alt" data-do="print">Print or save as PDF</button><button type="button" class="alt" data-do="reopen">Change something</button></div></section>${real ? replay() : ""}${past.length ? `<details class="tests"><summary>How we got here</summary>${history(versions())}</details>` : ""}` : "") +
-  `<section class="top"><div class="in"><p class="reading">${say(v.reading)} ${approved ? "" : '<button type="button" data-do="correct">Not quite right?</button>'}</p>${v.focus && !approved ? aim(v.focus) : ""}${approved ? "" : `<h1>${say(v.head)}</h1>`}${v.range ? spread(v.range) : ""}<p class="sub">${say(v.under || v.sub)}</p><p class="basis">Based on past TikTok posts up to 13 January 2025. Prices are simulated, not real quotes.</p>
-   ${v.few ? '<p class="note">This is fewer than four creators, so one quiet week would hurt. A wider topic or more budget would help.</p>' : ""}
-  ${v.rows.length ? `<div class="money" role="group" aria-label="Where the money goes"><div id="strip-slot"></div><p class="key">${Object.entries(hue).map(([t, c]) => `<span><i style="--c:${c}"></i>${esc(v.rows.find(r => r.topic === t).name.replace(/ creator \d+$/, ""))}</span>`).join("")}${v.held ? '<span><i class="h"></i>On hold until the trial post reports</span>' : ""}<span>${esc(v.budget_text)} in all. Prices are simulated.</span></p>${ph.length ? `<p class="note">Still being built: ${esc(ph.join(" and "))}. Don't rely on those parts yet.</p>` : ""}</div>` : ""}</div></section>
-  ${v.rows.length && !approved ? `<p class="crew">Three agents shaped this plan. See the evidence from ${[["intel", "Influencer Intel"], ["trend", "Trend Scout"], ["auditor", "Campaign Auditor"]].map(([k, n], i) => `${i === 2 ? " and " : i ? ", " : ""}<button type="button" data-agent="${k}" data-name="${n}">${n}</button>`).join("")}.</p>` : ""}
-  ${v.worth ? `<section class="worth"><h2>Will it pay for itself?</h2><p>${say(v.worth)}</p><p class="soft">Your figures, not a sales forecast.</p></section>` : ""}
-  ${ch && (ch.added.length || ch.removed.length || ch.changed.length) ? `<section class="diff"><h2>What changed</h2><dl>${ch.removed.length ? `<dt>Out</dt><dd>${names(ch.removed)}</dd>` : ""}${ch.added.length ? `<dt>In</dt><dd>${names(ch.added)}</dd>` : ""}${ch.changed.length ? `<dt>Changed</dt><dd>${ch.changed.map(x => `${esc(x.name)} (${esc(x.frm)}, now ${esc(x.to)})`).join(", ")}</dd>` : ""}</dl></section>` : ""}
+  const diff = ch && (ch.added.length || ch.removed.length || ch.changed.length) ? `<section class="diff"><h2>What changed</h2><dl>${ch.removed.length ? `<dt>Out</dt><dd>${names(ch.removed)}</dd>` : ""}${ch.added.length ? `<dt>In</dt><dd>${names(ch.added)}</dd>` : ""}${ch.changed.length ? `<dt>Changed</dt><dd>${ch.changed.map(x => `${esc(x.name)} (${esc(x.frm)}, now ${esc(x.to)})`).join(", ")}</dd>` : ""}</dl></section>` : "";
+  const S = {};
+  S.overview = `${approved ? `<section class="signed"><h1>Approved: ${esc(v.spent_text)} across ${v.rows.length} creator${v.rows.length > 1 ? "s" : ""}.</h1>
+    <ol><li>Get real quotes before you book. The prices here are simulated.</li><li>Book the first post with each creator and count views after seven days.</li>${sample ? `<li>${say(sample.stop).replace("If the first post gets", `For ${esc(sample.name)}, if the first post gets`)} Each creator has their own mark in the Creators section.</li>` : ""}${held.length ? `<li>Keep ${esc(v.held_text)} back until the trial posts report.</li>` : ""}</ol>
+    <div>${v.can_replay && !real ? '<button type="button" data-do="replay">See what really happened</button>' : ""}<button type="button" class="alt" data-do="memo">Memo for the CEO or CFO</button><button type="button" class="alt" data-do="copy">Copy the plan</button><button type="button" class="alt" data-do="print">Print or save as PDF</button><button type="button" class="alt" data-do="reopen">Change something</button></div></section>${real ? replay() : ""}` : ""}
+  <section class="top"><p class="reading">${say(v.reading)} ${approved ? "" : '<button type="button" data-do="correct">Not quite right?</button>'}</p>${v.focus && !approved ? aim(v.focus) : ""}${approved ? "" : `<h1>${say(v.head)}</h1>`}<p class="sub">${say(v.under || v.sub)}</p>
+   ${v.few ? '<p class="note">This is fewer than four creators, so one quiet week would hurt. A wider topic or more budget would help.</p>' : ""}</section>
+  ${diff}
+  ${v.range ? `<section class="panel"><h2>Views to expect</h2>${spread(v.range)}<p class="basis">Based on past TikTok posts up to 13 January 2025. It's a range, not a promise.</p></section>` : ""}
+  ${v.rows.length ? `<section class="panel money"><h2>Where the money goes</h2><div role="group" aria-label="Where the money goes"><div id="strip-slot"></div></div><p class="key">${Object.entries(hue).map(([t, c]) => `<span><i style="--c:${c}"></i>${esc(v.rows.find(r => r.topic === t).name.replace(/ creator \d+$/, ""))}</span>`).join("")}${v.held ? '<span><i class="h"></i>On hold until the trial post reports</span>' : ""}<span>${esc(v.budget_text)} in all. Prices are simulated, not real quotes.</span></p>${ph.length ? `<p class="note">Still being built: ${esc(ph.join(" and "))}. Don't rely on those parts yet.</p>` : ""}</section>` : ""}
   ${v.question && !approved ? `<section class="ask"><h2>${esc(v.question.text)}</h2><p>${say(v.question.yes.effect)}</p><div><button type="button" data-q="yes">${esc(v.question.yes.label)}</button><button type="button" data-q="no">${esc(v.question.no.label)}</button></div></section>` : ""}
-  ${v.rows.length ? `<section><h2 class="big">Who I'd back</h2>${v.focus?.roles.length ? `<p class="jobs">${v.focus.roles.map(x => `<span><b>${esc(x.name)}</b> ${say([x.posts])}, ${say([x.money])}</span>`).join("")}<small>A suggested job for each post.</small></p>` : ""}${few.map(r => row(r, hue, ch)).join("")}${few.length < v.rows.length ? `<button type="button" class="small all" data-do="all">Show ${v.rows.length - few.length} smaller bets</button>` : ""}</section>` : ""}
-  <section class="two"><div class="out"><h2 class="big">Who I left out</h2><ul>${v.left_out.map(x => `<li><div><b>${esc(x.name)}</b><br>${say(x.text)}</div>${approved ? "" : `<button type="button" class="small" data-why="${esc(x.id)}" data-name="${esc(x.name)}">Why not?</button>`}</li>`).join("") || "<li>Nobody else fits this brief.</li>"}</ul></div>
-  ${v.risks.length ? `<div class="wrong"><h2 class="big">What could prove me wrong</h2><ul>${v.risks.map(x => `<li>${say(x)}</li>`).join("")}</ul></div>` : ""}</section>
-  ${v.tests?.length ? `<details class="tests"${testsOpen ? " open" : ""}><summary>How I've been tested</summary><p>On real posts from ${esc(v.test_dates)}, which the model never saw in training.</p><dl>${v.tests.map(t => `<div><dt>${esc(t.title)}</dt><dd>${say(t.text)}</dd></div>`).join("")}</dl></details>` : ""}
-  <p class="foot">Planned as if today were 13 January 2025, from real public TikTok posts. Creator names are hidden. Tap any underlined figure to see where it comes from.</p>`;
+  ${approved && past.length ? `<details class="tests"><summary>How we got here</summary>${history(versions())}</details>` : ""}`;
+  S.creators = `${diff}${v.rows.length ? `<section><h2 class="big">Who I'd back</h2>${v.focus?.roles.length ? `<p class="jobs">${v.focus.roles.map(x => `<span><b>${esc(x.name)}</b> ${say([x.posts])}, ${say([x.money])}</span>`).join("")}<small>A suggested job for each post.</small></p>` : ""}${few.map(r => row(r, hue, ch)).join("")}${few.length < v.rows.length ? `<button type="button" class="small all" data-do="all">Show ${v.rows.length - few.length} smaller bets</button>` : ""}</section>` : ""}
+  <section class="out"><h2 class="big">Who I left out</h2><ul>${v.left_out.map(x => `<li><div><b>${esc(x.name)}</b><br>${say(x.text)}</div>${approved ? "" : `<button type="button" class="small" data-why="${esc(x.id)}" data-name="${esc(x.name)}">Why not?</button>`}</li>`).join("") || "<li>Nobody else fits this brief.</li>"}</ul></section>`;
+  S.business = business(v.business);
+  S.risks = `${v.risks.length ? `<section class="wrong"><h2 class="big">What could prove me wrong</h2><ul>${v.risks.map(x => `<li>${say(x)}</li>`).join("")}</ul></section>` : ""}
+  ${v.agents?.length ? `<section><h2 class="big">What each agent found</h2><div class="agents">${v.agents.map(c => `<article class="panel"><h3>${esc(c.title)}</h3><dl>${c.rows.map(([h, x]) => `<dt>${esc(h)}</dt><dd>${say(x)}</dd>`).join("")}</dl></article>`).join("")}</div><p class="soft">${esc(v.agents[0].note)}</p></section>` : ""}
+  ${v.tests?.length ? `<section class="proven"><h2 class="big">How I've been tested</h2><p>On real posts from ${esc(v.test_dates)}, which the model never saw in training.</p><dl>${v.tests.map(t => `<div><dt>${esc(t.title)}</dt><dd>${say(t.text)}</dd></div>`).join("")}</dl></section>` : ""}`;
+  S.memo = papers(v);
+  P.innerHTML = TABS.map(([k, n]) => `<div class="pane${k === tab ? " on" : ""}" id="p-${k}" role="tabpanel" aria-label="${n}">${S[k]}</div>`).join("") + `<p class="foot">Planned as if today were 13 January 2025, from real public TikTok posts. Creator names are hidden. Tap any underlined figure to see where it comes from.</p>`;
+  tabs();
   const slot = $("#strip-slot"); if (slot) { const s = keep || document.createElement("div"); s.className = "strip"; slot.replaceWith(s); strip(v); }
   $("#undo").disabled = !past.length || approved; $("#approve").hidden = approved; $("#approve").disabled = !v.rows.length; $("#dock").hidden = approved;
   $("#saved").innerHTML = approved ? "Approved" : past.length ? `Version ${past.length + 1}<span>, see history</span>` : ""; $("#saved").disabled = approved || !past.length; chips(); reply(); save();
 }
+/* the five sections */
+function tabs() { $("#tabs").innerHTML = TABS.map(([k, n]) => `<button type="button" role="tab" data-tab="${k}" aria-controls="p-${k}" aria-selected="${k === tab}" tabindex="${k === tab ? 0 : -1}">${n}</button>`).join(""); const L = $("#tabs"), b = $('[aria-selected="true"]'); L.scrollLeft = b.offsetLeft - (L.clientWidth - b.offsetWidth) / 2; }
+function go(k, top = true) { tab = k; for (const x of document.querySelectorAll(".pane")) x.classList.toggle("on", x.id === "p-" + k); tabs(); if (k === "overview") strip(cur.view); if (top) scrollTo(0, 0); save(); }
+$("#tabs").onclick = e => { const b = e.target.closest("button"); if (b) { go(b.dataset.tab); $(`[data-tab="${tab}"]`).focus({ preventScroll: true }); } };
+$("#tabs").onkeydown = e => { const i = TABS.findIndex(t => t[0] === tab), n = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: TABS.length - 1 }[e.key]; if (n === undefined) return; e.preventDefault(); go(TABS[(n + TABS.length) % TABS.length][0]); $(`[data-tab="${tab}"]`).focus({ preventScroll: true }); };
+const BIZ = [["target", "Your sales target", "Work it out"], ["pay", "Does it pay back?", "Work it out"], ["leak", "Where buyers drop off", "Find the leak"]];
+// each card shows its sums in big numbers, beside one labelled box for every figure it needs
+function business(b) {
+  const big = x => `<div class="${esc(x.kind)}"><dt>${esc(x.label)}</dt><dd>${say([x.fig])}</dd></div>`;
+  return `<section class="biz"><h2 class="big">The business side</h2><p class="soft">These sums use only your own figures. I never guess one, and none of this is a sales forecast.</p>${BIZ.map(([g, title, act]) => { const c = b[g]; return `<article class="panel" id="b-${g}"><h3>${title}</h3>${approved ? "" : `<form data-g="${g}" novalidate>${c.boxes.map(x => `<label><span>${esc(x.label)}</span><input name="${esc(x.id)}" value="${esc(draft[g]?.[x.id] ?? x.value)}" placeholder="like ${esc(x.eg)}" maxlength="40" autocomplete="off"></label>`).join("")}<button>${act}</button></form>`}<div class="sum">${c.steps?.length ? `<dl class="nums steps3">${c.steps.map((x, i) => big({ label: x.name, fig: x.fig, kind: "" }) + (c.big[i] ? `<div class="to"><dt>${esc(c.big[i].label)}</dt><dd>${say([c.big[i].fig])}</dd></div>` : "")).join("")}</dl>` : c.big.length ? `<dl class="nums">${c.big.map(big).join("")}</dl>` : ""}${c.share != null ? `<div class="reach"><div><i style="width:${Math.max(1, c.share * 100)}%"></i></div><small>This plan's expected views are ${say([c.share_text])} of the views needed.</small></div>` : ""}<p>${esc(c.say)}</p>${approved ? "" : c.keep ? '<button type="button" class="small" data-do="payback">Keep only creators who pay back</button>' : c.kept ? '<button type="button" class="small" data-do="nopayback">Bring back the other creators</button>' : ""}</div></article>`; }).join("")}</section>`;
+}
+const planKey = v => v.rows.map(r => r.id + r.amount).join();
+const sheet = c => `<div class="sheet"><h3>${esc(c.title)}</h3><dl>${c.rows.map(([h, x], i) => `<dt>${esc(h)}</dt><dd data-line="${i}" contenteditable="plaintext-only" role="textbox" aria-label="${esc(h)}" spellcheck="false">${esc(words(x))}</dd>`).join("")}</dl><button type="button" data-copy>Copy this brief</button></div><p class="soft">${esc(c.note)}</p>`;
+const latest = v => talk.findLast(t => t.card?.kind === "brief" && t.plan === planKey(v))?.card;
+function papers(v) {
+  const c = latest(v), lost = talk.at(-1)?.lost;
+  return `<section class="panel memo"><div><h2>Memo for your CEO or CFO</h2><p>One page with the money, the expected views, the risks and the next steps. It says ${approved ? "this plan is approved" : "this is a draft until you approve the plan"}.</p></div><button type="button" class="main" data-do="memo">Open the memo</button></section>
+  ${v.rows.length ? `<section><h2 class="big">Creator briefs</h2><p>Pick a creator and I'll write their brief. Click any line of it to change the words.</p><div class="picks">${v.rows.map(r => `<button type="button" data-brief="${esc(r.id)}" data-name="${esc(r.name)}"${c?.title.includes(r.name) ? ' aria-current="true"' : ""}>${esc(r.name)}<small>${r.posts} post${r.posts > 1 ? "s" : ""}, ${esc(r.amount_text)}</small></button>`).join("")}</div>${lost ? '<p class="note" role="status">I couldn\'t write that one just now. Try again.</p>' : ""}${c ? sheet(c) : ""}</section>` : ""}`;
+}
 function replay() {
   const m = Math.max(...real.rows.map(r => r.ratio), 1.2), c = Math.min(m, 4);
-  return `<section class="real"><h2 class="big">${say(real.head)}</h2><p>${say(real.sub)}${real.versus ? " " + say(real.versus.text) : ""}</p>${real.versus ? versus(real.versus) : ""}${real.rows.map(r => `<div class="bar"><b>${esc(r.name)}</b><div class="track"><div class="fill" style="width:${Math.min(100, r.ratio / c * 100)}%"></div><div class="mark" style="left:${100 / c}%"></div></div><span>${esc(r.got)} views</span>${r.note ? `<span class="n">${esc(r.note)}</span>` : ""}</div>`).join("")}<p class="key"><span><i style="--c:#8c1a5b"></i>Real views</span><span><i style="--c:#f2a51d"></i>What I expected</span></p></section>`;
+  return `<section class="real"><h2 class="big">${say(real.head)}</h2><p>${say(real.sub)}${real.versus ? " " + say(real.versus.text) : ""}</p>${real.versus ? versus(real.versus) : ""}${real.rows.map(r => `<div class="bar"><b>${esc(r.name)}</b><div class="track"><div class="fill" style="width:${Math.min(100, r.ratio / c * 100)}%"></div><div class="mark" style="left:${100 / c}%"></div></div><span>${esc(r.got)} views</span>${r.note ? `<span class="n">${esc(r.note)}</span>` : ""}</div>`).join("")}<p class="key"><span><i style="--c:var(--teal)"></i>Real views</span><span><i style="--c:var(--ink)"></i>What I expected</span></p></section>`;
 }
 // low, planned and high on one line, so the size of the doubt is visible
 function spread(r) { const p = n => n / r.high * 100; return `<div class="spread" style="--l:${p(r.low)}%;--m:${p(r.mid)}%"><div class="line"><i></i><b></b></div><div class="ends"><span><small>Low end</small>${say(r.low_t)}</span><span class="m"><small>Expected</small>${say(r.mid_t)}</span><span><small>High end</small>${say(r.high_t)}</span></div></div>`; }
@@ -102,7 +128,7 @@ function card(c) {
   if (!c) return "";
   if (c.kind === "history") return history(c.versions);
   if (c.kind === "duo") return `<table class="duo"><thead><tr><td></td>${c.names.map(n => `<th scope="col">${esc(n)}</th>`).join("")}</tr></thead><tbody>${c.rows.map(([h, xs]) => `<tr><th scope="row">${esc(h)}</th>${xs.map(x => `<td>${say(x)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
-  if (c.kind === "brief") return `<div class="sheet"><h3>${esc(c.title)}</h3><dl>${c.rows.map(([h, x]) => `<dt>${esc(h)}</dt><dd contenteditable="plaintext-only" role="textbox" aria-label="${esc(h)}" spellcheck="false">${esc(words(x))}</dd>`).join("")}</dl><button type="button" data-copy>Copy this brief</button></div><p class="aside">${esc(c.note)}</p>`;
+  if (c.kind === "brief") return '<button type="button" class="open" data-open="memo">Open the brief</button>';
   return `<dl class="proof">${c.rows.map(([h, x]) => `<dt>${esc(h)}</dt><dd>${say(x)}</dd>`).join("")}</dl><p class="aside">${esc(c.note)}</p>`;
 }
 // every version of the plan, with the message that led to it
@@ -117,7 +143,7 @@ const history = L => `<ol class="steps">${L.map(x => `<li><b>${esc(x.why)}</b><s
 function showHistory(you) { talk.push({ you, me: [{ t: past.length ? "Here's every version so far, with what you said each time." : "This is still the first plan, so nothing has changed yet." }], card: { kind: "history", versions: versions() } }); reply(); save(); }
 function compare(c) { const m = Math.max(...c.map(x => x.high)); return `<table class="cmp"><caption>Expected views, with the low to high range</caption><tbody>${c.map(x => `<tr${x.now ? ' class="now"' : ""}><th scope="row">${esc(x.text)}<small>${esc(x.cpm)} per 1,000</small></th><td><b>${esc(x.views_t)}</b><div class="rng"><i style="left:${x.low / m * 100}%;right:${100 - x.high / m * 100}%"></i><u style="left:${x.views / m * 100}%"></u></div><small>${esc(x.low_t)} to ${esc(x.high_t)}</small></td><td>${x.budget === cur.state.budget ? "<small>This plan</small>" : `<button type="button" data-budget="${x.budget}" data-text="${esc(x.text)}">Use this</button>`}</td></tr>`).join("")}</tbody></table>`; }
 const big = n => n >= 999500 ? (n / 1e6).toFixed(1) + "M" : n >= 1000 ? Math.round(n / 1e3) + "K" : String(Math.round(n));
-function versus(v) { const m = Math.max(v.ours, v.theirs, 1); return `<div class="vs">${[["This plan", v.ours, "#8c1a5b"], ["Most-followed creators", v.theirs, "#6c5563"]].map(([n, x, c]) => `<div><b>${n}</b><div class="track"><div class="fill" style="width:${x / m * 100}%;background:${c}"></div></div><span>${big(x)} views</span></div>`).join("")}</div>`; }
+function versus(v) { const m = Math.max(v.ours, v.theirs, 1); return `<div class="vs">${[["This plan", v.ours, "var(--teal)"], ["Most-followed creators", v.theirs, "#9797b5"]].map(([n, x, c]) => `<div><b>${n}</b><div class="track"><div class="fill" style="width:${x / m * 100}%;background:${c}"></div></div><span>${big(x)} views</span></div>`).join("")}</div>`; }
 function chips() {
   const v = cur.view, c = [], b = v.budget, r = n => "₹" + n.toLocaleString("en-IN");
   if (b > 60000) c.push(`Cut the budget to ${r(Math.round(b * .6 / 10000) * 10000)}`);
@@ -130,8 +156,9 @@ function reply(wait) {
   const last = L.lastElementChild; if (wide.matches) L.scrollTop = last.offsetTop - 16; else last.scrollTop = 0;
 }
 const wide = matchMedia("(min-width:1080px)");
-const save = () => { try { localStorage.setItem(MINE, JSON.stringify({ cur, past: past.length > 15 ? [past[0], ...past.slice(-14)] : past, talk: talk.slice(-12), approved, real })); } catch {} };
+const save = () => { try { localStorage.setItem(MINE, JSON.stringify({ cur, past: past.length > 15 ? [past[0], ...past.slice(-14)] : past, talk: talk.slice(-12), approved, real, tab })); } catch {} };
 
+const MINEKEYS = ["target", "target_orders", "aov", "rate", "profit", "seen", "extra"];
 async function send(text, action) {
   if (busy || !cur) return; text = text.trim(); if (!text) return; busy = true;
   const history = talk.slice(-3).flatMap(t => ["Manager: " + t.you, "You: " + words(t.me)]);
@@ -142,16 +169,20 @@ async function send(text, action) {
     else {
       const moved = JSON.stringify({ ...r.state, last: 0, asked: 0, asking: 0 }) !== JSON.stringify({ ...cur.state, last: 0, asked: 0, asking: 0 });
       const why = moved ? text : cur.why; if (moved) past.push({ state: cur.state, view: cur.view, why: cur.why }); else r.changes = null;
-      Object.assign(talk.at(-1), { me: r.reply, offers: r.offers, compare: r.compare, card: r.card }); const y = scrollY; cur = { state: r.state, view: r.view, changes: r.changes, why }; draw(); scrollTo(0, moved ? 0 : y);
+      Object.assign(talk.at(-1), { me: r.reply, offers: r.offers, compare: r.compare, card: r.card, plan: planKey(r.view) }); const y = scrollY, was = cur.state, from = tab, typed = action?.type === "figures"; cur = { state: r.state, view: r.view, changes: r.changes, why };
+      // open the section an answer belongs to, so its figures are on screen
+      if (r.card?.kind === "brief") { tab = "memo"; if (!wide.matches) talk.at(-1).shut = true; } else if (MINEKEYS.some(k => JSON.stringify(was[k] ?? null) !== JSON.stringify(r.state[k] ?? null)) && action?.type !== "forget") tab = "business"; else if (["added", "removed", "changed"].some(k => r.changes?.[k]?.length) && !/overview|creators|business/.test(tab)) tab = "overview";
+      if (typed && moved) { delete draft[action.group]; if (!wide.matches) talk.at(-1).shut = true; }
+      draw(); scrollTo(0, tab !== from ? 0 : typed || !moved || r.card ? y : 0); if (r.card?.kind === "brief") $(".sheet")?.scrollIntoView({ block: "center" }); if (typed) $(`#b-${action.group} form button`)?.focus({ preventScroll: true });
     }
-  } catch { talk.at(-1).me = [{ t: "I couldn't reach the planner, so nothing has changed. Try sending that again." }]; reply(); $("#say-text").value ||= action ? "" : text; }
+  } catch { Object.assign(talk.at(-1), { me: [{ t: "I couldn't reach the planner, so nothing has changed. Try sending that again." }], lost: true }); if (action?.type === "brief") draw(); else reply(); $("#say-text").value ||= action ? "" : text; }
   clearTimeout(slow); $("#plan").classList.remove("busy"); busy = false;
 }
 function undo() { const p = past.pop(); if (!p) { talk.push({ you: "Undo", me: [{ t: "This is the first version, so there's nothing to undo." }] }); reply(); return; } cur = { ...p, changes: null }; talk.push({ you: "Undo", me: [{ t: "Done. You're back to the version before." }] }); draw(); }
 // approved holds the server's fingerprint of this exact plan, so results can't be shown for any other
 async function approve() {
   if (!cur || approved) return; const b = $("#approve"), at = cur; b.disabled = true;
-  try { const r = await post("/api/approve", cur.state); if (cur !== at) return; approved = r.approval; real = null; draw(); scrollTo(0, 0); }
+  try { const r = await post("/api/approve", cur.state); if (cur !== at) return; approved = r.approval; real = null; tab = "overview"; draw(); scrollTo(0, 0); }
   catch { talk.push({ you: "Approve plan", me: [{ t: "I couldn't record your approval, so the plan is still open. Try again." }] }); b.disabled = false; reply(); }
 }
 
@@ -167,15 +198,17 @@ const part = s => `<section><h2>${esc(s.title)}</h2>${s.lines.map(l => `<p>${esc
 $("#memo").onclick = e => { const k = e.target.dataset.m; if (k === "close" || e.target === $("#memo")) $("#memo").close(); else if (k === "print") print(); };
 $("#say").onsubmit = e => { e.preventDefault(); const i = $("#say-text"), t = i.value; i.value = ""; send(t); };
 $("#chips").onclick = e => { const b = e.target.closest("button"); if (b) send(b.textContent); };
-$("#plan").addEventListener("toggle", e => { if (e.target.matches(".tests")) testsOpen = e.target.open; if (e.target.matches(".aim")) aimOpen = e.target.open; }, true);
+$("#plan").addEventListener("toggle", e => { if (e.target.matches(".aim")) aimOpen = e.target.open; }, true);
 $("#saved").onclick = () => showHistory("Show the history"); $("#undo").onclick = undo; $("#approve").onclick = approve;
 $("#fresh").onclick = () => { try { localStorage.removeItem(MINE); } catch {} cur = null; goal = null; $("#work").hidden = true; $("#start").hidden = false; $("#ask").hidden = true; $("#goal-text").value = ""; $("#goal-text").focus(); };
-$("#log").onclick = e => { const k = e.target.closest("[data-copy]"); if (k) { const L = [...k.parentNode.querySelectorAll("h3,dt,dd")].map(x => x.tagName === "DT" ? x.textContent + ": " : x.textContent + "\n").join(""); navigator.clipboard.writeText(L).then(() => k.textContent = "Copied", () => k.textContent = "Copying is blocked here"); return; } const t = talk.at(-1), u = e.target.closest("[data-budget]"); if (u) return send(`Use ${u.dataset.text}`, { type: "budget", money: +u.dataset.budget }); if (e.target.closest(".x")) { t.shut = true; reply(); } const o = e.target.closest("[data-offer]"); if (o) { const x = t.offers[o.dataset.offer]; if (x.dismiss) { t.shut = true; reply(); } else send(x.label, x.action); } };
+$("#log").onclick = e => { const k = e.target.closest("[data-open]"); if (k) { if (!wide.matches) { talk.at(-1).shut = true; reply(); } return go(k.dataset.open); } const t = talk.at(-1), u = e.target.closest("[data-budget]"); if (u) return send(`Use ${u.dataset.text}`, { type: "budget", money: +u.dataset.budget }); if (e.target.closest(".x")) { t.shut = true; reply(); } const o = e.target.closest("[data-offer]"); if (o) { const x = t.offers[o.dataset.offer]; if (x.dismiss) { t.shut = true; reply(); } else send(x.label, x.action); } };
+$("#plan").addEventListener("input", e => { const g = e.target.form?.dataset.g, n = e.target.dataset.line; if (g) (draft[g] ??= {})[e.target.name] = e.target.value; else if (n) { latest(cur.view).rows[n][1] = [{ t: e.target.textContent }]; save(); } });
+$("#plan").addEventListener("submit", e => { e.preventDefault(); const g = e.target.dataset.g, vals = Object.fromEntries(new FormData(e.target)), given = [...e.target.elements].filter(x => x.name && x.value.trim()).map(x => `${x.labels[0].textContent.toLowerCase()} ${x.value.trim()}`); send(given.length ? `My figures: ${given.join(", ")}` : "Clear those figures", { type: "figures", group: g, values: vals }); });
 $("#plan").onclick = async e => {
-  const b = e.target.closest("button"); if (!b || b.classList.contains("fig")) return; const d = b.dataset;
+  const b = e.target.closest("button"); if (!b || b.classList.contains("fig") || b.form) return; const d = b.dataset;
+  if ("copy" in d) { const L = [...b.parentNode.querySelectorAll("h3,dt,dd")].map(x => x.tagName === "DT" ? x.textContent + ": " : x.textContent + "\n").join(""); navigator.clipboard.writeText(L).then(() => b.textContent = "Copied", () => b.textContent = "Copying is blocked here"); return; }
   if (d.more) { openRows.has(d.more) ? openRows.delete(d.more) : openRows.add(d.more); draw(); $(`[data-more="${d.more}"]`)?.focus(); }
-  else if (d.row) { const i = cur.view.rows.findIndex(r => r.id === d.row); if (i > 7) showAll = true; openRows.add(d.row); draw(); $("#r-" + d.row).scrollIntoView({ behavior: "smooth", block: "center" }); }
-  else if (d.agent) send(`Show ${d.name}'s evidence`, { type: "evidence", agent: d.agent });
+  else if (d.row) { const i = cur.view.rows.findIndex(r => r.id === d.row); if (i > 7) showAll = true; openRows.add(d.row); tab = "creators"; draw(); $("#r-" + d.row).scrollIntoView({ behavior: "smooth", block: "center" }); }
   else if (d.why) send(`Why not ${d.name}?`, { type: "why_not", who: d.why });
   else if (d.drop) send(`Drop ${d.name}`, { type: "exclude", ids: [d.drop] });
   else if (d.q) { const q = cur.view.question; d.q === "yes" ? send(q.yes.label, q.yes.action) : send(q.no.label, q.no.action || { type: "keep" }); }
@@ -185,6 +218,8 @@ $("#plan").onclick = async e => {
   else if (d.stage) { aimOpen = false; send(`We're at this stage: ${d.name.toLowerCase()}`, { type: "stage", stage: d.stage }); }
   else if (d.brief) send(`Write a brief for ${d.name}`, { type: "brief", ids: [d.brief] });
   else if (d.do === "forget") send("Forget my business details", { type: "forget" });
+  else if (d.do === "payback") send("Keep only creators who pay back", { type: "payback", on: true });
+  else if (d.do === "nopayback") send("Bring back the other creators", { type: "payback", on: false });
   else if (d.do === "memo") memo();
   else if (d.do === "print") print();
   else if (d.do === "reopen") { approved = null; real = null; draw(); }
@@ -200,5 +235,5 @@ addEventListener("click", e => { const f = e.target.closest?.(".fig"); if (f) { 
 addEventListener("focusout", hide); addEventListener("scroll", hide, { passive: true }); addEventListener("keydown", e => e.key === "Escape" && hide());
 addEventListener("resize", () => cur && !$("#work").hidden && strip(cur.view));
 
-try { const s = JSON.parse(localStorage.getItem(MINE)); if (s?.cur?.view?.rows && s.cur.state) { ({ cur, past, talk, approved, real } = s); if (typeof approved !== "string") { approved = null; real = null; } talk.forEach(t => t.shut = true); draw(); } } catch { try { localStorage.removeItem(MINE); } catch {} }
+try { const s = JSON.parse(localStorage.getItem(MINE)); if (s?.cur?.view?.rows && s.cur.state) { ({ cur, past, talk, approved, real } = s); tab = TABS.some(t => t[0] === s.tab) ? s.tab : "overview"; if (typeof approved !== "string") { approved = null; real = null; } talk.forEach(t => t.shut = true); draw(); } } catch { try { localStorage.removeItem(MINE); } catch {} }
 }

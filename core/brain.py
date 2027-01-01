@@ -192,7 +192,7 @@ def view(s, plan):
     f = dict(n=F(count(n, "creator"), "calc"), v=F(num(T["expected_views"]), "model"), lo=F(num(T["low"]), "model"), hi=F(num(T["high"]), "model"), held=F(inr(T["held"]), "price"), p=F(pilots, "calc"), sp=F(inr(T["spent"]), "price"), left=F(inr(T["unspent"]), "calc"))
     hold = (" {{held}} stays on hold until the trial post reports." if T["held"] else "") + (" I'd leave {{left}} unspent, because nobody else who fits would earn enough views for it." if T["unspent"] > .05 * s["budget"] else "")
     from core import cmo
-    return dict(focus=cmo.focus(s, plan), reading=reading(s), budget=s["budget"], budget_text=inr(s["budget"]),
+    return dict(focus=cmo.focus(s, plan), business=cmo.business(s, plan), agents=[act({"type": "evidence", "agent": x}, s, plan)[2]["_card"] for x in ("intel", "trend", "auditor")] if n else [], reading=reading(s), budget=s["budget"], budget_text=inr(s["budget"]),
         head=render("Back {{n}} and expect about {{v}} views.", f) if n else render("No creator fits this brief yet.", {}),
         sub=render("In our tests on past plans, about eight in ten real totals landed in a range like this one, {{lo}} to {{hi}}. Views are counted seven days after each post." + hold, f) if n else render("Try a wider topic, a bigger budget, or fewer things to avoid.", {}),
         under=render("In our tests on past plans, about eight in ten real totals landed in a range like this. Views are counted seven days after each post." + hold, f) if n else None,
@@ -249,6 +249,7 @@ def act(a, s, plan):
         return s, lead + t + tailtxt, f, [], new
     from core import cmo
     if k == "goal": return cmo.set_goal(a, s, plan, plan_of)
+    if k == "figures": return cmo.figures(a, s, plan)
     if k == "aim": return cmo.aim(s, plan)
     if k == "payback": return cmo.payback(a, s, plan, plan_of)
     if k == "stage": return cmo.set_stage(a, s, plan, plan_of)

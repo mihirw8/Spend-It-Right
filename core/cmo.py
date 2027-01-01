@@ -184,6 +184,61 @@ def at_rate(s, plan):
     if not s.get("profit"): s["asking"] = "profit"
     return s, "At {{k}} orders per thousand views, this plan's {{v}} views would bring about {{o}} orders, anywhere from {{l}} to {{h}}. At {{sp}} in fees, that's about {{per}} spent for each order. " + ("" if s.get("profit") else "What profit do you make on one order? Then I can say whether that's worth it."), f, [dict(label="Will it pay for itself?", action={"type": "worth"})] if s.get("profit") else [], plan
 
+# ---------- the Business section: the same sums as in chat, laid out with a box for each figure ----------
+FIELDS = {"target": (("target", "Sales you want", "₹5 lakh"), ("aov", "What one order brings in", "₹500"), ("rate", "Orders per 1,000 views", "2")), "pay": (("profit", "Profit on one order", "₹150"), ("rate", "Orders per 1,000 views", "2")), "leak": (("views", "Views", "1,00,000"), ("clicks", "Clicks to your page", "500"), ("orders", "Orders", "5"))}
+LIMITS = {"target": (1, 1e11), "target_orders": (1, 1e9), "aov": (1, 1e7), "rate": (.001, 1000), "profit": (1, 1e7), "views": (0, 1e12), "clicks": (0, 1e12), "orders": (0, 1e12)}
+def figures(a, s, plan):
+    """Figures typed into the boxes of one Business card. An emptied box is forgotten. One bad figure leaves everything as it was."""
+    from core.fmt import money
+    g = a.get("group"); got = a.get("values") or {}; same = lambda t: (s, t, {}, [], plan); new = {}
+    if g not in FIELDS: return same("I don't know those figures.")
+    for k, name, _ in FIELDS[g]:
+        t = str(got.get(k) or "").strip()[:40]; key = "target_orders" if k == "target" and re.search(r"order|unit", t, re.I) else k; v = money(t, bare=0) if t else None
+        if t and (v is None or "-" in t or not ok_num(v, *LIMITS[key])): return same(f"I can't use what's in \"{name}\". Please give it as a plain number.")
+        new[key] = v
+    if g == "leak":
+        s["seen"] = None; seen = {k: v for k, v in new.items() if v is not None}
+        if not seen: s.update(ctr=None, cvr=None); return same("I've cleared those figures.")
+        before = {k: s.get(k) for k in ("rate", "ctr", "cvr")}; r = diagnose({"seen": seen}, s, plan); r[0]["asking"] = None
+        if not r[0].get("seen"): r[0].update(before)
+        return r
+    if "rate" in new and (new["rate"] is None or not s.get("rate") or abs(new["rate"] - float(sig(s["rate"]).replace(",", ""))) > 1e-9): s.update(rate=new["rate"], ctr=None, cvr=None, seen=None)
+    new.pop("rate", None)
+    if g == "target": s.update(target=new.get("target"), target_orders=new.get("target_orders"), aov=new.get("aov"))
+    else: s["profit"] = new["profit"]
+    if s.get("payback") and not pays_at(s): s["payback"] = False
+    plan = B.plan_of(s)
+    if g == "target": r = target({}, s, plan) if s.get("target") or s.get("target_orders") else (s, "Add the sales you want and I'll work out the views it would take.", {}, [], plan)
+    else: r = B.act({"type": "worth"}, s, plan)
+    r[0]["asking"] = None; return r
+def business(s, plan):
+    """What the three Business cards show. Anything that needs a figure the manager hasn't given is left out, never filled in."""
+    T, P = plan["totals"], plan["picks"]; v = T["expected_views"]; k = rate_of(s); seen = s.get("seen") or {}; x = 1.0 if s.get("extra") is None else s["extra"]
+    val = dict(target=inr(s["target"]) if s.get("target") else whole(s["target_orders"]) + " orders" if s.get("target_orders") else "", aov=inr(s["aov"]) if s.get("aov") else "", rate=sig(s["rate"]) if s.get("rate") else "", profit=inr(s["profit"]) if s.get("profit") else "", **{i: whole(seen[i]) if i in seen else "" for i in ("views", "clicks", "orders")})
+    box = lambda g: [dict(id=i, label=n, eg=e, value=val[i]) for i, n, e in FIELDS[g]]; big = lambda n, t, src, kind="": dict(label=n, fig=F(t, src), kind=kind); out = {}
+    o, say, share = [], "Add your figures and I'll work out the orders and views it would take.", None
+    e = economics(target=s.get("target"), aov=s.get("aov"), orders=s.get("target_orders"))["need_orders"]
+    if e:
+        o.append(big("Orders needed", whole(e), "calc" if s.get("target") else "you")); say = "Add your orders per 1,000 views to see how many views that takes."
+        if k and x and P:
+            nv = up(e / (k * x)); share = min(1, v / nv); o += [big("Views needed", num(nv), "calc"), big("This plan expects", num(v), "model", "view")]; say = "This plan's expected views would be enough, if your order rate holds." if v >= nv else "This plan's expected views fall short. I'd raise the order rate before the budget." if nv > 1.5 * v else "It's close. A better page or offer could close the gap."
+    elif s.get("target"): say = "Add what one order brings in, so I can turn sales into orders."
+    out["target"] = dict(big=o, say=say, share=share, share_text=F(pct(v / nv), "calc") if share is not None else None, boxes=box("target"))
+    o, say, over = [], "Add your profit on one order to see how many orders would cover this plan.", False
+    if s.get("profit") and P:
+        need = math.ceil(T["spent"] / s["profit"]); o.append(big("Orders to cover the cost", whole(need), "calc")); say = "Add your orders per 1,000 views to see whether the plan gets there."
+        if s.get("rate"):
+            q = s["rate"] / 1000; gap = v * q * s["profit"] - T["spent"]; o += [big("Orders at your rate", whole(B.about(v * q)), "calc"), big("Left over" if gap >= 0 else "Short by", inr(B.about(abs(gap))), "calc", "good" if gap >= 0 else "bad")]; over = any(r["price_per_post"] > B.fair(r, s) for r in P)
+            say = "At your order rate, this plan covers its cost." if gap >= 0 else "At your order rate, this plan costs more than it brings back."
+    out["pay"] = dict(big=o, say=say, boxes=box("pay"), keep=over and not s.get("payback"), kept=bool(s.get("payback")))
+    V, C, O = (seen.get(i) for i in ("views", "clicks", "orders")); o, say = [], "Add the numbers from your last campaign to see which step loses the most people."
+    if V and C is not None: o.append(big("Viewers who clicked", pct(C / V), "calc"))
+    if C and O is not None: o.append(big("Clickers who ordered", pct(O / C), "calc"))
+    if len(o) == 2: say = ("Check the post and its link first. Almost nobody reached your page." if C < 30 else "Check the page first: price, delivery cost and whether it matches the video. " + ("Nobody who clicked went on to order." if not O else "Most people who clicked left without ordering." if O < C / 2 else "")).strip() + " It's a place to look, not a proven cause."
+    elif seen: say = "Add all three numbers and I can compare the two steps."
+    out["leak"] = dict(big=o, say=say, boxes=box("leak"), steps=[dict(name=n, fig=F(whole(seen[i]), "you")) for i, n in (("views", "Watched"), ("clicks", "Clicked"), ("orders", "Ordered"))] if len(o) == 2 else [])
+    return out
+
 # ---------- what each post is for ----------
 ROLES = {"discover": "Get noticed", "understand": "Explain the product", "buy": "Ask for the order"}
 def roles(r, s):
