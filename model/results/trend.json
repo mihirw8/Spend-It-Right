@@ -1,0 +1,31 @@
+{
+ "topics": 3240,
+ "eligible": [
+  1507,
+  1493,
+  1512,
+  1542,
+  1518
+ ],
+ "hits": [
+  3,
+  3,
+  5,
+  7,
+  4
+ ],
+ "hits_last_month": [
+  2,
+  2,
+  1,
+  0,
+  0
+ ],
+ "avg_hits": 4.4,
+ "avg_last_month": 1.0,
+ "random": 2.0,
+ "rank_corr": 0.3410296848004562,
+ "rank_corr_last_month": -0.2055372397243302,
+ "growth_of_picks": 1.2973196157446034,
+ "growth_of_last_month_picks": 0.6513223277450916
+}

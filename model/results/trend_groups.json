@@ -1,0 +1,12 @@
+{
+ "tune": {
+  "forecast_error": 0.0883889427368066,
+  "no_change_error": 0.09408971943659421,
+  "repeat_last_month_error": 0.11929782226033728
+ },
+ "test": {
+  "forecast_error": 0.1166722938968499,
+  "no_change_error": 0.09604196810806222,
+  "repeat_last_month_error": 0.16124649765575905
+ }
+}

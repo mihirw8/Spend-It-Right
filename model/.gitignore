@@ -1,0 +1,7 @@
+data/
+models/
+*.parquet
+*.pkl
+*.npy
+__pycache__/
+.pytest_cache/

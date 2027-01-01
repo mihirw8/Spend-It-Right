@@ -1,0 +1,54 @@
+# Model, agents and tests
+
+One command rebuilds every number in the report and every file the app serves:
+
+```bash
+pip install -r requirements.txt
+./reproduce.sh
+```
+
+It downloads about 285 MB of public data and takes roughly 8 minutes on 4 cores with 16 GB of memory. Results are written to `results/`.
+
+## Data
+
+[TikTok Creator and Video Engagement (1M)](https://huggingface.co/datasets/lingbow/tiktok-video-engagement-1m): 1,035,817 posts by 4,926 creators, June 2024 to March 2025, CC BY-NC 4.0. It records each post's views on each of its first 30 days, and each creator's followers by day.
+
+Known gaps: follower counts are missing from 24 November to 1 December 2024 and from 18 January to 27 March 2025, so some are weeks old on later test dates. No post is marked as an ad. The dataset page does not explain how creators were sampled. Creator prices are simulated.
+
+## What each file does
+
+| File | Role |
+| --- | --- |
+| `features.py` | Describes each post using only what was known the day before it |
+| `intel.py`, `test_intel.py` | Influencer Intel: gradient-boosted trees for the typical, low and high result |
+| `test_llm.py` | Compares with a language model's blind guesses (`results/llm_guesses.txt`) |
+| `trend.py`, `trend_groups.py` | Trend Scout: which hashtags and broad topics will grow over four weeks |
+| `auditor.py` | Campaign Auditor: sudden bursts, missing stretches, off-topic posts |
+| `planfeat.py`, `plan_model.py` | Influencer Intel on a planning date, before captions exist |
+| `policy.py`, `final_plan_test.py` | Chooses planner rules on October to December plans, tests on January and February |
+| `calibrate.py` | Measures how far whole plans miss, and corrects for it |
+| `build.py` | Writes `engine/data.json`, `outcomes.json` and `evidence.json` |
+
+## Dates
+
+| Use | Posts or plans |
+| --- | --- |
+| Train | Posts from 15 July to 1 December 2024 |
+| Tune | Posts from 10 December 2024 to 4 January 2025; plans from 7 October to 9 December 2024 |
+| Test | Posts from 13 January to 13 March 2025; plans on five Mondays from 13 January 2025 |
+
+Ten percent of creators are kept out of training and tuning. Plan models are retrained so that every training result is older than the plan date.
+
+## How disagreements are settled
+
+Influencer Intel sets a creator's value: expected views per rupee. Trend Scout tilts it slightly and picks the topic to post about. If the Auditor finds unusual numbers, the value is halved and the creator gets one paid pilot post, with the money for a second post held until day 7. Breaking an "avoid" rule excludes a creator whatever the forecast.
+
+## Known limits
+
+- The model misses most viral hits, and its ranges are wide.
+- The lead over planners that use recent results is not certain. A few viral posts move the totals.
+- The five test plans overlap in time. An earlier planner had been tried on the same dates.
+- Broad topic forecasts did not beat assuming no change in the test period.
+- An early version of the plan test leaked which posts would be published, through their topic. It was found and fixed before any result was reported; the plan model no longer sees topics.
+- The language model guesses were made by Claude Opus 5.6 inside the working session, which also built the model. It saw the facts listed in `test_llm.py`, not the results.
+- Creator aliases are random on each rebuild unless `alias_secret.npy` is kept, so they cannot be traced back from this repository.

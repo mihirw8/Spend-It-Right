@@ -1,0 +1,262 @@
+{
+ "all": {
+  "ours": {
+   "by_date": [
+    9976870,
+    14997048,
+    10532304,
+    6012273,
+    9584586
+   ],
+   "total": 51103081,
+   "creators": 8.4,
+   "spent": 993800.0,
+   "held": 4800.0,
+   "biggest_share": 0.3
+  },
+  "without Influencer Intel (recent average)": {
+   "by_date": [
+    1081302,
+    2932157,
+    2830100,
+    4175049,
+    4536998
+   ],
+   "total": 15555606,
+   "creators": 20.8,
+   "spent": 972600.0,
+   "held": 25000.0,
+   "biggest_share": 0.24
+  },
+  "without Trend Scout": {
+   "by_date": [
+    9976870,
+    14997048,
+    10532304,
+    6012273,
+    9584586
+   ],
+   "total": 51103081,
+   "creators": 8.4,
+   "spent": 993800.0,
+   "held": 4800.0,
+   "biggest_share": 0.3
+  },
+  "without Auditor": {
+   "by_date": [
+    2479329,
+    16044934,
+    10553146,
+    6012273,
+    9584586
+   ],
+   "total": 44674268,
+   "creators": 9.8,
+   "spent": 999200.0,
+   "held": 0.0,
+   "biggest_share": 0.3
+  },
+  "recent median, no agents": {
+   "by_date": [
+    2711176,
+    15000735,
+    2784822,
+    3576748,
+    7233185
+   ],
+   "total": 31306666,
+   "creators": 8.0,
+   "spent": 998800.0,
+   "held": 0.0,
+   "biggest_share": 0.3
+  },
+  "recent average, no agents": {
+   "by_date": [
+    1144965,
+    2936685,
+    2793183,
+    4177715,
+    4537376
+   ],
+   "total": 15589924,
+   "creators": 22.2,
+   "spent": 998000.0,
+   "held": 0.0,
+   "biggest_share": 0.24
+  },
+  "most followed": {
+   "by_date": [
+    4954193,
+    13099441,
+    9355089,
+    1736937,
+    5387056
+   ],
+   "total": 34532716,
+   "creators": 6.0,
+   "spent": 1000000.0,
+   "held": 0.0,
+   "biggest_share": 0.3
+  },
+  "gain": {
+   "recent median, no agents": {
+    "ci": [
+     -0.4,
+     1.48
+    ],
+    "win_rate": 0.8866666666666667
+   },
+   "recent average, no agents": {
+    "ci": [
+     0.04,
+     4.18
+    ],
+    "win_rate": 0.9766666666666667
+   },
+   "most followed": {
+    "ci": [
+     0.11,
+     6.4
+    ],
+    "win_rate": 1.0
+   }
+  }
+ },
+ "fit": {
+  "ours": {
+   "by_date": [
+    806831,
+    1818615,
+    4817024,
+    1962907,
+    1415235
+   ],
+   "total": 10820612,
+   "creators": 8.6,
+   "spent": 993600.0,
+   "held": 4800.0,
+   "biggest_share": 0.24
+  },
+  "without Influencer Intel (recent average)": {
+   "by_date": [
+    682953,
+    857964,
+    4656304,
+    1396299,
+    748425
+   ],
+   "total": 8341945,
+   "creators": 14.4,
+   "spent": 985400.0,
+   "held": 12000.0,
+   "biggest_share": 0.24
+  },
+  "without Trend Scout": {
+   "by_date": [
+    806831,
+    1774921,
+    4814130,
+    1962907,
+    1415235
+   ],
+   "total": 10774024,
+   "creators": 8.8,
+   "spent": 993600.0,
+   "held": 4800.0,
+   "biggest_share": 0.24
+  },
+  "without Auditor": {
+   "by_date": [
+    868315,
+    1830480,
+    4772471,
+    1962907,
+    1415235
+   ],
+   "total": 10849408,
+   "creators": 8.4,
+   "spent": 997000.0,
+   "held": 0.0,
+   "biggest_share": 0.24
+  },
+  "recent median, no agents": {
+   "by_date": [
+    701329,
+    1047264,
+    4187079,
+    1854150,
+    1294744
+   ],
+   "total": 9084566,
+   "creators": 6.6,
+   "spent": 891600.0,
+   "held": 0.0,
+   "biggest_share": 0.24
+  },
+  "recent average, no agents": {
+   "by_date": [
+    744437,
+    844974,
+    4914602,
+    1415948,
+    795247
+   ],
+   "total": 8715208,
+   "creators": 14.4,
+   "spent": 998200.0,
+   "held": 0.0,
+   "biggest_share": 0.24
+  },
+  "most followed": {
+   "by_date": [
+    219345,
+    433209,
+    284415,
+    465213,
+    42512
+   ],
+   "total": 1444694,
+   "creators": 6.0,
+   "spent": 1000000.0,
+   "held": 0.0,
+   "biggest_share": 0.3
+  },
+  "gain": {
+   "recent median, no agents": {
+    "ci": [
+     -0.39,
+     5.63
+    ],
+    "win_rate": 0.7466666666666667
+   },
+   "recent average, no agents": {
+    "ci": [
+     -0.13,
+     1.19
+    ],
+    "win_rate": 0.9233333333333333
+   },
+   "most followed": {
+    "ci": [
+     0.97,
+     10.62
+    ],
+    "win_rate": 1.0
+   }
+  }
+ },
+ "planted": {
+  "ours": {
+   "views_m": 32.09411096739179,
+   "wasted_rupees_per_plan": 204200.0
+  },
+  "without Auditor": {
+   "views_m": 26.73508424948973,
+   "wasted_rupees_per_plan": 296000.0
+  },
+  "most followed": {
+   "views_m": 21.363204103421353,
+   "wasted_rupees_per_plan": 257333.33333333334
+  }
+ }
+}
