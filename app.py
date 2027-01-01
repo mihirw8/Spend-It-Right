@@ -49,7 +49,7 @@ def sheet(s, p):
         q = B.plan_of({**s, **ch})["totals"]; f[f"{k}_views"] = F(num(q["expected_views"]), "model"); f[f"{k}_creators"] = F(q["creators"], "calc"); L.append(f"{k}_views = {num(q['expected_views'])}, {k}_creators = {q['creators']}: {what}")
     f["max_posts_each"] = F(p["brief"]["max_posts"], "calc"); f["max_share"] = F(pct(p["brief"]["max_share"]), "calc"); L.append(f"max_posts_each = {p['brief']['max_posts']}, max_share = {pct(p['brief']['max_share'])}: the most any one creator can get. Creators are ranked by planned views per rupee. A repeat post wins when it beats the next creator's first post on value, and it's only booked if the first post does well.")
     for n, x in enumerate(p.get("campaign_tags") or []): f[f"tag{n}"] = F("#" + x["tag"], "model"); f[f"tag{n}_faster"] = F(pct(x["growth"] - 1), "model"); L.append(f"tag{n} = #{x['tag']}, a hashtag every creator is asked for; tag{n}_faster = {pct(x['growth'] - 1)}, how much faster than a typical hashtag it should grow in four weeks. Never say hashtags bring more views: our test found they don't.")
-    L += ["'planned' is what the plan counts on per post; 'typical' is the middle result. Ranges are 80% ranges. Always give total_low and total_high with expected. unspent is money the plan can't use well, so never call it available or left to allocate. Views are counted seven days after posting. Plan date is 13 January 2025."] + [f"Not finished, don't rely on it: {x}" for x in B.META.get("placeholders", [])]
+    L += ["'planned' is what the plan counts on per post; 'typical' is the middle result. Ranges are 80% ranges: about eight in ten past results landed in a range like that. Say it as what happened on past plans, never as a promise about this one. All the data is past TikTok posts and all prices are simulated. Always give total_low and total_high with expected. unspent is money the plan can't use well, so never call it available or left to allocate. Views are counted seven days after posting. Plan date is 13 January 2025."] + [f"Not finished, don't rely on it: {x}" for x in B.META.get("placeholders", [])]
     return "\n".join(L), f
 
 def finish(answer, p, facts):
@@ -60,7 +60,7 @@ def finish(answer, p, facts):
         if T["held"] and not any("{{held}}" in x for x in parts): parts.append("{{held}} is on hold until the trial post reports.")
         parts.append("The {{unspent}} left over can't buy another post, because the cheapest one costs {{cheapest}}." if T["unspent"] < B.CHEAPEST else "I'd keep the other {{unspent}} unspent, because no other post is worth its price within your limits.")
     text = " ".join(parts)
-    if "{{expected}}" in text and not ("{{total_low}}" in text and "{{total_high}}" in text): text += " The real total should land between {{total_low}} and {{total_high}} eight times in ten."
+    if "{{expected}}" in text and not ("{{total_low}}" in text and "{{total_high}}" in text): text += " On past plans, about eight in ten real totals landed in a range like this one, {{total_low}} to {{total_high}}."
     return text
 
 def out(s, p, old=None, say=None, offers=(), **k):
@@ -100,10 +100,18 @@ def turn(t: Turn, req: Request):
     if answer and p is first: say += ([{"t": " "}] if say else []) + render(finish(answer, p, facts), facts)  # after a change its figures would be the old plan's
     return out(s, p, first, say, offers, compare=compare, card=card)
 
+@app.post("/api/approve")
+def approve(s: State):
+    """Approves the plan these settings make. The answer names that exact plan, and results are shown for no other."""
+    p = B.plan_of(s.clean())
+    return {"approval": B.approval(p)} if p["picks"] else JSONResponse({"error": "nothing to approve"}, 400)
+class Approved(BaseModel): state: State; approval: str = Field(max_length=64)
 @app.post("/api/outcome")
-def outcome(s: State):
+def outcome(a: Approved):
     if not B._opt("outcomes.json"): return JSONResponse({"error": "no results"}, 404)
-    return B.outcome(s.clean())
+    s = a.state.clean()
+    if a.approval != B.approval(B.plan_of(s)): return JSONResponse({"error": "not approved"}, 409)
+    return B.outcome(s)
 @app.get("/api/health")
 def health(): return {"ok": True, "language_model": llm.model() if llm.ready() else None, "data": B.META["version"], "placeholders": B.META.get("placeholders", [])}
 @app.get("/", include_in_schema=False)

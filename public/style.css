@@ -138,6 +138,7 @@ h2.big{font-size:clamp(25px,3vw,34px);font-weight:700;font-stretch:88%;line-heig
 .top .reading,.top .key{color:#f6d3e4}.top .reading button:not(.fig){color:#fff}.top .fig{text-decoration-color:#e58abb}
 .top .sub{font-size:17px}.top .note{color:var(--ink)}
 .top h1{margin:14px 0 18px}
+.basis{font-size:15px;color:#f6d3e4;margin-top:6px}body.done .basis{color:var(--soft)}
 .spread{max-width:640px;margin:0 0 12px}body.done .spread{margin-top:22px}
 .spread .line{position:relative;height:14px;background:var(--deep);border-radius:7px}
 .spread i{position:absolute;inset:0 0 0 var(--l);background:#d9699f;border-radius:7px}

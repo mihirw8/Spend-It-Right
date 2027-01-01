@@ -38,7 +38,7 @@ def answer(a, s, plan):
     if q == "hello": return "Hello. Ask me why anyone is in or out of this plan, or tell me what you'd change.", {}, []
     if q == "thanks": return "Glad that helps. Ask me anything else, or approve the plan when you're happy with it.", {}, []
     if q == "help": return "I plan which creators to pay and explain why. Ask me why someone is in or out, what happens if they flop, or what other budgets would buy. You can also just tell me what to change, like a smaller budget or one post each.", {}, []
-    if q == "platform": return "I can only plan for TikTok. Every forecast here was learned from TikTok posts, so I'd be guessing about any other platform.", {}, []
+    if q == "platform": return "I use TikTok data only, from public posts up to early {{y}}. Every forecast was learned from those, so I'd be guessing about any other platform.", {"y": F("2025", "data")}, []
     if q == "names": return "I keep creators' names hidden, because these are real public accounts and nobody has agreed to take part. Every number about them is real except the price.", {}, []
     if q == "audience": return "I don't know that. The data shows what creators post and how many people watch, but not who those viewers are or where they live. Ask each creator for their audience breakdown before you book.", {}, []
     if q == "real": return "The posts, views and follower counts are real, from public TikTok accounts. The view forecasts come from our own model, trained on those posts. The prices are simulated. The data stops in early {{y}}, so I plan as if today were {{d}}.", dict(y=F("2025", "data"), d=F("13 January 2025", "data")), []
@@ -53,7 +53,7 @@ def answer(a, s, plan):
     if q == "totals":
         f.update(ps=F(sum(r["posts"] for r in P), "calc"), sp=F(inr(T["spent"]), "price"), h=F(inr(T["held"]), "price"))
         return "{{n}} and {{ps}} posts, for {{sp}}." + (" Another {{h}} is on hold for a trial creator." if T["held"] else "") + " I expect about {{v}} views in all, and most likely somewhere between {{lo}} and {{hi}}.", f, []
-    if q == "expected": return "Expected views are my best estimate for the whole plan: {{v}}. It's an average, and one post taking off can lift it a lot. The range is where the real total should land eight times in ten: {{lo}} to {{hi}}. A trial means I'd pay for one post first, because something in that creator's numbers needs checking.", f, []
+    if q == "expected": return "Expected views are my best estimate for the whole plan: {{v}}. It's an average, and one post taking off can lift it a lot. The range is {{lo}} to {{hi}}. On past plans, about eight in ten real totals landed in a range like it. A trial means I'd pay for one post first, because something in that creator's numbers needs checking.", f, []
     if q == "good_plan": return "It's the best plan I can find for your budget and limits, but not a sure thing. I expect {{v}} views, and it could be anywhere from {{lo}} to {{hi}}. " + tests("plan", f) + " The main doubts are the prices, which are simulated, and the fact that my data has no posts marked as ads.", f, [offer("What could go wrong?", type="risks")]
     if q == "vs_famous":
         m = B.most_followed_plan(B.DATA, B.brief_of(s))["totals"]; f.update(mv=F(num(m["expected_views"]), "model"), mn=F(B.count(m["creators"], "creator"), "calc")); d = T["expected_views"] / max(1, m["expected_views"])
@@ -163,7 +163,7 @@ def answer(a, s, plan):
         t = "I'm being careful. Past plans built on raw forecasts came in lower than hoped, so I cut every estimate before showing you {{v}}. It could still reach {{hi}} if a post takes off. " if q == "low_views" else "This is already the most views I can find for the money within your limits. "
         return t + (" ".join(L) if L else "More money or wider topics are the ways to raise it."), f, off
     if q in ("range", "guarantee"):
-        return ("No, I can't promise a number. " if q == "guarantee" else "Because one post can take off or go nowhere, and nobody can say which beforehand. ") + "I expect {{v}} views, and eight times in ten the real total should land between {{lo}} and {{hi}}. " + (tests("plan_range", f) if q == "guarantee" else "I tested that on later plans, and the real totals landed inside the range at least that often.") + (" Plan around the low end, and treat anything above it as a bonus." if q == "guarantee" else ""), f, []
+        return ("No, I can't promise a number. " if q == "guarantee" else "Because one post can take off or go nowhere, and nobody can say which beforehand. ") + "I expect {{v}} views, with a range of {{lo}} to {{hi}}. On past plans, about eight in ten real totals landed in a range like that, but this one could still fall outside. " + (tests("plan_range", f) if q == "guarantee" else "It's wide because past results really were that spread out.") + (" Plan around the low end, and treat anything above it as a bonus." if q == "guarantee" else ""), f, []
     if q == "held":
         pil = [r for r in P if r["decision"] == "pilot"]; r = one if one in pil else pil[0] if pil else None
         if one and one not in pil: return f"{nm(one['id'])} isn't on trial. Their numbers look normal, so I'd book their first post as planned.", f, []

@@ -8,7 +8,7 @@ const words = segs => (segs || []).map(g => g.v ?? g.t).join("");
 const HUES = ["#8fd0f0", "#f7b3d2", "#cfe08a", "#f6bd8f", "#cabdf7", "#9fe0cf"];
 const EX = ["We're launching a sunscreen for college students and we have ₹10 lakh.", "A budget gaming headset for students. We can spend ₹8 lakh, and nothing violent please.", "High-protein snack bars for working adults, ₹5 lakh."];
 const MINE = "spend-it-right-v2";
-let cur = null, past = [], talk = [], goal = null, approved = false, real = null, busy = false, openRows = new Set(), showAll = false, testsOpen = false;
+let cur = null, past = [], talk = [], goal = null, approved = null, real = null, busy = false, openRows = new Set(), showAll = false, testsOpen = false;
 
 /* opening screen */
 { let d = ""; const N = 26; for (const [R, A, n, c] of [[196, 88, 9, N], [92, 22, 14, 12]]) for (let k = 0; k < c; k++) { let p = ""; for (let i = 0; i <= 540; i++) { const t = i * Math.PI / 270, r = R + A * Math.sin(n * t + k * 2 * Math.PI / c) * Math.cos(k * Math.PI / c * 2); p += (i ? "L" : "M") + (r * Math.cos(t)).toFixed(1) + " " + (r * Math.sin(t)).toFixed(1); } d += `<path d="${p}Z"/>`; } $("#rosette").innerHTML = d; }
@@ -29,7 +29,7 @@ async function begin() {
   try {
     const r = await post("/api/turn", { text, goal });
     if (r.ask) { goal = r.goal; ask(r.ask); $("#goal-text").value = ""; $("#goal-text").placeholder = "Type your answer"; $("#goal-text").focus(); }
-    else { cur = r; past = []; talk = []; approved = false; real = null; goal = null; openRows.clear(); showAll = false; scrollTo(0, 0); draw(); }
+    else { cur = r; past = []; talk = []; approved = null; real = null; goal = null; openRows.clear(); showAll = false; scrollTo(0, 0); draw(); }
   } catch { ask("I couldn't reach the planner. Check your connection and try again."); }
   busy = false; $("#goal-go").disabled = false; $("#goal-go").textContent = "Plan it";
 }
@@ -70,7 +70,7 @@ function draw() {
   P.innerHTML = (approved ? `<section class="signed"><h1>Approved: ${esc(v.spent_text)} across ${v.rows.length} creator${v.rows.length > 1 ? "s" : ""}.</h1>
     <ol><li>Get real quotes before you book. The prices here are simulated.</li><li>Book the first post with each creator and count views after seven days.</li>${sample ? `<li>${say(sample.stop).replace("If the first post gets", `For ${esc(sample.name)}, if the first post gets`)} Each creator below has their own mark.</li>` : ""}${held.length ? `<li>Keep ${esc(v.held_text)} back until the trial posts report.</li>` : ""}</ol>
     <div>${v.can_replay && !real ? '<button type="button" data-do="replay">See what really happened</button>' : ""}<button type="button" class="alt" data-do="copy">Copy the plan</button><button type="button" class="alt" data-do="print">Print or save as PDF</button><button type="button" class="alt" data-do="reopen">Change something</button></div></section>${real ? replay() : ""}${past.length ? `<details class="tests"><summary>How we got here</summary>${history(versions())}</details>` : ""}` : "") +
-  `<section class="top"><div class="in"><p class="reading">${say(v.reading)} ${approved ? "" : '<button type="button" data-do="correct">Not quite right?</button>'}</p>${approved ? "" : `<h1>${say(v.head)}</h1>`}${v.range ? spread(v.range) : ""}<p class="sub">${say(v.under || v.sub)}</p>
+  `<section class="top"><div class="in"><p class="reading">${say(v.reading)} ${approved ? "" : '<button type="button" data-do="correct">Not quite right?</button>'}</p>${approved ? "" : `<h1>${say(v.head)}</h1>`}${v.range ? spread(v.range) : ""}<p class="sub">${say(v.under || v.sub)}</p><p class="basis">Based on past TikTok posts up to 13 January 2025. Prices are simulated, not real quotes.</p>
    ${v.few ? '<p class="note">This is fewer than four creators, so one quiet week would hurt. A wider topic or more budget would help.</p>' : ""}
   ${v.rows.length ? `<div class="money" role="group" aria-label="Where the money goes"><div id="strip-slot"></div><p class="key">${Object.entries(hue).map(([t, c]) => `<span><i style="--c:${c}"></i>${esc(v.rows.find(r => r.topic === t).name.replace(/ creator \d+$/, ""))}</span>`).join("")}${v.held ? '<span><i class="h"></i>On hold until the trial post reports</span>' : ""}<span>${esc(v.budget_text)} in all. Prices are simulated.</span></p>${ph.length ? `<p class="note">Still being built: ${esc(ph.join(" and "))}. Don't rely on those parts yet.</p>` : ""}</div>` : ""}</div></section>
   ${v.rows.length && !approved ? `<p class="crew">Three agents shaped this plan. See the evidence from ${[["intel", "Influencer Intel"], ["trend", "Trend Scout"], ["auditor", "Campaign Auditor"]].map(([k, n], i) => `${i === 2 ? " and " : i ? ", " : ""}<button type="button" data-agent="${k}" data-name="${n}">${n}</button>`).join("")}.</p>` : ""}
@@ -142,7 +142,12 @@ async function send(text, action) {
   clearTimeout(slow); $("#plan").classList.remove("busy"); busy = false;
 }
 function undo() { const p = past.pop(); if (!p) { talk.push({ you: "Undo", me: [{ t: "This is the first version, so there's nothing to undo." }] }); reply(); return; } cur = { ...p, changes: null }; talk.push({ you: "Undo", me: [{ t: "Done. You're back to the version before." }] }); draw(); }
-function approve() { approved = true; real = null; draw(); scrollTo(0, 0); }
+// approved holds the server's fingerprint of this exact plan, so results can't be shown for any other
+async function approve() {
+  if (!cur || approved) return; const b = $("#approve"), at = cur; b.disabled = true;
+  try { const r = await post("/api/approve", cur.state); if (cur !== at) return; approved = r.approval; real = null; draw(); scrollTo(0, 0); }
+  catch { talk.push({ you: "Approve plan", me: [{ t: "I couldn't record your approval, so the plan is still open. Try again." }] }); b.disabled = false; reply(); }
+}
 
 $("#say").onsubmit = e => { e.preventDefault(); const i = $("#say-text"), t = i.value; i.value = ""; send(t); };
 $("#chips").onclick = e => { const b = e.target.closest("button"); if (b) send(b.textContent); };
@@ -161,9 +166,9 @@ $("#plan").onclick = async e => {
   else if (d.do === "all") { showAll = true; draw(); }
   else if (d.do === "correct") { const i = $("#say-text"); i.value = "Actually, focus on "; i.focus(); }
   else if (d.do === "print") print();
-  else if (d.do === "reopen") { approved = false; real = null; draw(); }
+  else if (d.do === "reopen") { approved = null; real = null; draw(); }
   else if (d.do === "copy") { const v = cur.view, t = [`Creator plan, ${v.budget_text} (simulated prices)`, words(v.reading), words(v.sub), "", ...v.rows.map(r => `${r.name}: ${r.posts} post${r.posts > 1 ? "s" : ""}, ${r.amount_text}${r.held ? `, ${r.held_text} held` : ""}. Expect ${r.views} views. ${r.ask}${(r.tags || []).join(", ")}${r.tags?.length ? "." : ""} ${words(r.stop)}`)].join("\n"); try { await navigator.clipboard.writeText(t); b.textContent = "Copied"; } catch { b.textContent = "Copying is blocked here"; } }
-  else if (d.do === "replay") { b.disabled = true; b.textContent = "Looking up the results"; try { real = await post("/api/outcome", cur.state); draw(); $(".real").scrollIntoView({ behavior: "smooth", block: "start" }); } catch { b.disabled = false; b.textContent = "Couldn't load them. Try again"; } }
+  else if (d.do === "replay") { b.disabled = true; b.textContent = "Looking up the results"; try { real = await post("/api/outcome", { state: cur.state, approval: approved }); draw(); $(".real").scrollIntoView({ behavior: "smooth", block: "start" }); } catch (x) { if (x.message === "409") { approved = null; talk.push({ you: "See what really happened", me: [{ t: "This plan isn't the one you approved any more, so please look it over and approve it again." }] }); draw(); scrollTo(0, 0); return; } b.disabled = false; b.textContent = "Couldn't load them. Try again"; } }
 };
 /* where a figure comes from */
 const tip = $("#tip"); let pinned = null;
@@ -174,5 +179,5 @@ addEventListener("click", e => { const f = e.target.closest?.(".fig"); if (f) { 
 addEventListener("focusout", hide); addEventListener("scroll", hide, { passive: true }); addEventListener("keydown", e => e.key === "Escape" && hide());
 addEventListener("resize", () => cur && !$("#work").hidden && strip(cur.view));
 
-try { const s = JSON.parse(localStorage.getItem(MINE)); if (s?.cur?.view?.rows && s.cur.state) { ({ cur, past, talk, approved, real } = s); talk.forEach(t => t.shut = true); draw(); } } catch { try { localStorage.removeItem(MINE); } catch {} }
+try { const s = JSON.parse(localStorage.getItem(MINE)); if (s?.cur?.view?.rows && s.cur.state) { ({ cur, past, talk, approved, real } = s); if (typeof approved !== "string") { approved = null; real = null; } talk.forEach(t => t.shut = true); draw(); } } catch { try { localStorage.removeItem(MINE); } catch {} }
 }

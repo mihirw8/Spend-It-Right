@@ -113,5 +113,5 @@ manager's words -> understand (language model, or rules) -> actions -> planner (
 - **A budget must be the manager's own words.** The model quotes the amount; code checks the quote is in the message and does the arithmetic.
 - **Sales are never predicted.** "Will it pay for itself?" and the most a creator is worth paying use only the profit and order rate the manager gives. Until then the app asks, and shows neither.
 - **One question at most.** The app re-plans under each answer and asks only if at least a quarter of the budget would move.
-- **Later results stay out of planning.** `outcomes.json` is read only by `/api/outcome`, after approval.
+- **Later results stay out of planning.** `outcomes.json` is read only by `/api/outcome`. It first checks that the exact plan was approved through `/api/approve`, so a changed plan has to be approved again. This keeps the steps in order. It is not access control.
 - **Unfinished agents are labelled** while `data.json` lists them under `meta.placeholders`.

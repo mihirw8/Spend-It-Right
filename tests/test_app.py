@@ -9,6 +9,7 @@ for k in ("GEMINI_API_KEY", "ANTHROPIC_API_KEY", "LLM_PROVIDER"): os.environ.pop
 C = TestClient(web.app); GOAL = "We are launching a sunscreen for college students and we have ₹10 lakh."
 def start(): return C.post("/api/turn", json={"text": GOAL}).json()
 def tell(r, text, **k): return C.post("/api/turn", json={"text": text, "state": r["state"], **k}).json()
+def ok(r): return C.post("/api/approve", json=r["state"]).json()["approval"]
 def text(r): return say.plain(r["reply"])
 
 @pytest.mark.parametrize("t,v", [("₹10,00,000", 1e6), ("10 lakh", 1e6), ("Rs 6L", 6e5), ("1.5 crore", 1.5e7), ("50k", 5e4), ("six lakh", 6e5), ("600000", 6e5), ("ages 18 to 30", None), ("2 posts", None), ("₹ 500", 500)])
@@ -89,7 +90,7 @@ def test_gemini_limit_falls_back_to_rules(monkeypatch):
     monkeypatch.setattr(llm.urllib.request, "urlopen", urlopen); assert tell(a, "Cut the budget to ₹6,00,000")["state"]["budget"] == 6e5
 def test_demo_brief_has_a_settled_disagreement_and_an_honest_replay():
     a = start(); pilot = [r for r in a["view"]["rows"] if r["decision"] == "pilot"]; assert pilot and pilot[0]["flag"] and pilot[0]["held"]
-    o = C.post("/api/outcome", json=a["state"]).json(); print(say.plain(o["head"]), say.plain(o["sub"]), say.plain(o["versus"]["text"])); assert o["versus"]["ours"] > 0
+    o = C.post("/api/outcome", json={"state": a["state"], "approval": ok(a)}).json(); print(say.plain(o["head"]), say.plain(o["sub"]), say.plain(o["versus"]["text"])); assert o["versus"]["ours"] > 0
 def test_later_results_never_reach_planning(monkeypatch):
     monkeypatch.setattr(B, "outcomes", lambda: (_ for _ in ()).throw(AssertionError("read before approval"))); a = start()
     for q in ("cut to 5 lakh", "why not the biggest one?", "how sure are you?"): tell(a, q)
@@ -171,3 +172,24 @@ def test_model_sends_questions_to_worked_answers(monkeypatch):
     fake(monkeypatch, llm.Reply(actions=[A(type="exclude", creators=["C0903"])], answer=None)); assert not tell(a, "should I really be dropping that beauty person 903 from my list or is it better to hold on")["state"]["exclude"]
 def test_bare_numbers_are_creators_only_when_they_can_be():
     assert U.ids_in("why not 1274") == ["C1274"] and not U.ids_in("make the budget 950") and not U.ids_in("i make 250 profit per order") and not U.ids_in("why you left 3000")
+
+# ---------- approval, blocked creators and honest labels ----------
+def test_results_need_approval_of_this_exact_plan():
+    a = start(); k = ok(a); see = lambda r, k: C.post("/api/outcome", json={"state": r["state"], "approval": k}).status_code
+    assert C.post("/api/outcome", json=a["state"]).status_code == 422 and see(a, "") == 409 and see(a, k) == 200
+    b = tell(a, "cut the budget to 6 lakh"); assert see(b, k) == 409 and see(b, ok(b)) == 200 and see(a, ok(b)) == 409
+    assert see(tell(a, "why too many posts from same creator"), k) == 200  # asking a question doesn't undo an approval
+    assert C.post("/api/approve", json={**a["state"], "topics": {"pets": 1}, "max_price": 1}).status_code == 400
+@pytest.mark.parametrize("why,words", [("over_price", "asked for no more than"), ("share_limit", "of the budget"), ("budget", "already asked for"), ("mega_limit", "top price")])
+def test_why_not_names_the_real_blocker(monkeypatch, why, words):
+    a = start(); a["state"]["max_price"] = 2e5 if why == "over_price" else None; cid = "C0611"; real = B.engine_why_not
+    monkeypatch.setattr(B, "engine_why_not", lambda *x: {**real(*x), "status": why, "reason": why, "forced_plan": None, "difference": None})
+    r = tell(a, "why not creator 611"); assert words in text(r) and "can't add them" in text(r) and not r["changes"]; assert not any(o.get("action", {}).get("type") == "include" for o in r["offers"]); print(text(r))
+def test_failed_include_changes_nothing_and_says_why():
+    a = tell(start(), "cut the budget to 2 lakh"); a["state"]["exclude"] = ["C1274"]; r = tell(a, "add creator 1274")
+    assert r["state"]["exclude"] == ["C1274"] and not r["state"]["include"] and "₹3,00,000" in text(r) and "35%" in text(r) and "hasn't changed" in text(r)
+def test_range_is_past_evidence_and_sources_are_labelled():
+    a = start(); page = C.get("/").text + C.get("/app.js").text; assert "past TikTok posts" in page and "not real quotes" in page
+    for t in [say.plain(a["view"]["under"]), *(text(tell(a, q)) for q in ("why is the range so big", "what does expected views mean", "are you sure about 1.8M"))]: assert "past plans" in t and "should land" not in t and "eight times in ten" not in t, t
+    assert "TikTok" in text(tell(a, "can you do this on instagram")) and "TikTok" in text(tell(a, "what about youtube shorts"))
+    b = C.post("/api/turn", json={"text": "Launching a sunscreen on Instagram for college students, ₹10 lakh"}).json(); assert "only have TikTok data" in say.plain(b["view"]["reading"]) and "TikTok" not in say.plain(a["view"]["reading"])
