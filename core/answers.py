@@ -1,5 +1,6 @@
 """Direct answers to the questions a manager asks about a plan. Each one is worked out from this plan, and where a change
 would settle the worry, the change is planned for real first, so the manager hears its cost before choosing it."""
+import math
 from core import brain as B
 from core.fmt import inr, num, pct
 from core.say import F, tag
@@ -12,7 +13,7 @@ def ABOUT():
         "best": "the best or safest creator", "weakest": "the weakest creator, or which one to remove", "low_views": "why views are low", "more_views": "how to get more views or a better result", "range": "why the range is so wide",
         "held": "money on hold, or why someone is on trial", "what_to_post": "what creators should make or say", "when": "timing, when results arrive, when to post", "topics_why": "why creators from other topics are included", "enough": "whether the budget is enough or should change",
         "next_step": "what to do next, or how to book", "platform": "other platforms such as Instagram or YouTube", "names": "who the creators really are, or contacting them", "audience": "audience age, gender, city, country or language", "sales": "whether it will bring sales",
-        "without": "whether to remove a named creator, or what happens without them", "totals": "how many posts, views or creators, or how much money, in total", "expected": "what expected views, the range or a trial means", "good_plan": "whether this is a good plan, or why to believe it", "most_money": "who gets the most money", "vs_famous": "how this compares with picking the most followed creators", "avoided": "who or what was left out", "price_how": "where prices come from", "guarantee": "whether results are certain or guaranteed", "hello": "greetings", "thanks": "thanks or agreement", "help": "what the assistant can do"}
+        "record": "a named creator's followers, usual views or past posts", "yes_no": "a bare yes or no", "staged": "paying in parts, in advance or after results", "trial_fails": "what happens if the trial post fails", "vs_ai": "why not just ask ChatGPT or another AI", "views_target": "wanting a certain number of views", "without": "whether to remove a named creator, or what happens without them", "totals": "how many posts, views or creators, or how much money, in total", "expected": "what expected views, the range or a trial means", "good_plan": "whether this is a good plan, or why to believe it", "most_money": "who gets the most money", "vs_famous": "how this compares with picking the most followed creators", "avoided": "who or what was left out", "price_how": "where prices come from", "guarantee": "whether results are certain or guaranteed", "hello": "greetings", "thanks": "thanks or agreement", "help": "what the assistant can do"}
 
 def s_(n): return "" if n == 1 else "s"
 def what_if(s, plan, **change):
@@ -38,10 +39,15 @@ def answer(a, s, plan):
     if q == "hello": return "Hello. Ask me why anyone is in or out of this plan, or tell me what you'd change.", {}, []
     if q == "thanks": return "Glad that helps. Ask me anything else, or approve the plan when you're happy with it.", {}, []
     if q == "help": return "I plan which creators to pay and explain why. Ask me why someone is in or out, what happens if they flop, or what other budgets would buy. You can also just tell me what to change, like a smaller budget or one post each.", {}, []
+    if q == "yes_no": return "I'm not sure which suggestion you mean, so I've changed nothing. Tap its button, or tell me what to change in a few words.", {}, []
     if q == "platform": return "I use TikTok data only, from public posts up to early {{y}}. Every forecast was learned from those, so I'd be guessing about any other platform.", {"y": F("2025", "data")}, []
     if q == "names": return "I keep creators' names hidden, because these are real public accounts and nobody has agreed to take part. Every number about them is real except the price.", {}, []
     if q == "audience": return "I don't know that. The data shows what creators post and how many people watch, but not who those viewers are or where they live. Ask each creator for their audience breakdown before you book.", {}, []
     if q == "real": return "The posts, views and follower counts are real, from public TikTok accounts. The view forecasts come from our own model, trained on those posts. The prices are simulated. The data stops in early {{y}}, so I plan as if today were {{d}}.", dict(y=F("2025", "data"), d=F("13 January 2025", "data")), []
+    if q == "record":
+        if not ids: return None
+        c = B.BY[ids[0]]; t = B.main_topic(c, s["topics"]); f = dict(fo=F(num(c["followers"]), "data"), u=F(num(c["usual"]), "data"), h=F(c["history_posts"], "data"), fi=F(pct(c["topics"].get(t, 0)), "data"), pr=F(inr(c["price"]), "price"))
+        return f"{nm(ids[0])} has {{{{fo}}}} followers and usually gets about {{{{u}}}} views a post, judging from {{{{h}}}} recent posts. About {{{{fi}}}} of those are about {B.low(B.TOPIC.get(t, 'your topic'))}. I price them at {{{{pr}}}} a post, which is simulated.", f, [offer("Why are they in or out?", type="why", who=ids[0])]
     if not P: return "There's nobody in the plan yet, so there's nothing to explain. Try a wider topic or a bigger budget.", {}, []
     big = max(P, key=lambda r: r["amount"]); f = dict(v=F(num(T["expected_views"]), "model"), lo=F(num(T["low"]), "model"), hi=F(num(T["high"]), "model"), n=F(B.count(len(P), "creator"), "calc"), cap=F(cap, "calc"), share=F(pct(share), "calc"), all=F(B.cpm(T["spent"], T["expected_views"]), "price"))
     from core import cmo
@@ -55,6 +61,32 @@ def answer(a, s, plan):
         new, g, tail = what_if(s, plan, spread=True)
         return (f" If I spread it wider, the plan has {{{{wn}}}} and I'd expect {tail}.", g, [offer("Spread it wider", type="spread", on=True)]) if moved(plan, new) else (" Spreading it wider wouldn't change this plan.", {}, [])
 
+    if q == "views_target":
+        want = a.get("n")
+        if not want: return answer({"about": "more_views"}, s, plan)
+        f["want"] = F(num(want), "you")
+        if T["expected_views"] >= want: return "This plan already expects {{v}} views, more than the {{want}} you want. It could still land anywhere from {{lo}} to {{hi}}, so I wouldn't promise it.", f, []
+        lo, hi, best = s["budget"], B.MAX_BUDGET, None
+        if B.plan_of({**s, "budget": hi})["totals"]["expected_views"] >= want:
+            for _ in range(12):   # the smallest budget that gets there, to the nearest ₹10,000 or so
+                mid = (lo + hi) / 2
+                if B.plan_of({**s, "budget": mid})["totals"]["expected_views"] >= want: hi = mid
+                else: lo = mid
+            step = 50_000 if hi >= 1_000_000 else 10_000; best = next((b for k in range(6) if (b := min(B.MAX_BUDGET, math.ceil(hi / step + k) * step)) and B.plan_of({**s, "budget": b})["totals"]["expected_views"] >= want), None)
+        if not best:
+            top = B.plan_of({**s, "budget": B.MAX_BUDGET})["totals"]; f.update(tv=F(num(top["expected_views"]), "model"))
+            return "I can't plan {{want}} views for this brief. Even with no shortage of money, the creators who fit and are worth their price add up to about {{tv}}. This plan expects {{v}}. Wider topics are the way to go higher.", f, []
+        f.update(nb=F(inr(best), "calc"), xv=F(num(B.plan_of({**s, "budget": best})["totals"]["expected_views"]), "model"))
+        return "To expect {{want}} views I'd need about {{nb}}, against {{v}} views on your budget today. That's an expectation at simulated prices, not a promise. I haven't changed your budget.", f, [offer(f"Use {inr(best)}", type="budget", money=best)]
+    if q == "vs_ai": return "A general AI can write you a plan, but it has no record of how these creators' posts did, so its numbers would be guesses. " + tests("language_model", f) + " I also check every limit by calculation, so the money always adds up.", f, []
+    if q == "staged":
+        first = sum(r["price_per_post"] for r in P); later = T["spent"] - first + T["held"]; f.update(fi=F(inr(first), "price"), la=F(inr(later), "price"), day=F(P[0]["checkpoint"]["day"], "calc"))
+        return "Yes, and I'd do it that way. Book one post with each creator first, which costs {{fi}}." + (" The other {{la}} waits until day {{day}}, and only goes to those who reach their mark." if later else " This plan has no second posts, so that's all of it.") + " Whether someone takes part of a fee in advance is between you and them. Your budget stays the same.", f, []
+    if q == "trial_fails":
+        pil = [r for r in P if r["decision"] == "pilot"]; r = one if one in pil else pil[0] if pil else None
+        if not r: return "Nobody in this plan is on trial. The same rule still holds for everyone: if a first post misses its mark by day {{day}}, don't book the next.", {"day": F(P[0]["checkpoint"]["day"], "calc")}, []
+        f.update(h=F(inr(r["held"]), "price"), pr=F(inr(r["price_per_post"]), "price"), mk=F(num(r["per_post"]["low"]), "model"), day=F(r["checkpoint"]["day"], "calc"))
+        return f"You'd stop with {nm(r['id'])} there. The trial has failed if the post is below {{{{mk}}}} views by day {{{{day}}}}. You'd have spent {{{{pr}}}}" + (", and the {{h}} on hold would go to the next creator in line instead." if r["held"] else " and nothing more."), f, [offer("Drop them now", type="exclude", ids=[r["id"]])]
     if q == "totals":
         f.update(ps=F(sum(r["posts"] for r in P), "calc"), sp=F(inr(T["spent"]), "price"), h=F(inr(T["held"]), "price"))
         return "{{n}} and {{ps}} posts, for {{sp}}." + (" Another {{h}} is on hold for a trial creator." if T["held"] else "") + " I expect about {{v}} views in all, and most likely somewhere between {{lo}} and {{hi}}.", f, []
@@ -173,7 +205,9 @@ def answer(a, s, plan):
     if q == "held":
         pil = [r for r in P if r["decision"] == "pilot"]; r = one if one in pil else pil[0] if pil else None
         if one and one not in pil: return f"{nm(one['id'])} isn't on trial. Their numbers look normal, so I'd book their first post as planned.", f, []
-        if not r: return "Nothing is on hold in this plan. Nobody in it has numbers that need checking.", f, []
+        if not r:
+            w = max(P, key=lambda r: (r["per_post"]["high"] + 1) / (r["per_post"]["low"] + 1)); f.update(wl=F(num(w["per_post"]["low"]), "model"), wh=F(num(w["per_post"]["high"]), "model"))
+            return f"Nothing is on hold, because nobody here has numbers that need checking. The one I'm least sure about is {nm(w['id'])}: one post could get {{{{wl}}}} views or {{{{wh}}}}, the widest gap in the plan.", f, []
         f.update(h=F(inr(r["held"]), "price"), mk=F(num(r["per_post"]["low"]), "model"), day=F(r["checkpoint"]["day"], "calc")); t = ""
         for i, g in enumerate(tag(r["audit"]["flags"][0]["text"], "data")):
             if "v" in g: f[f"a{i}"] = g; t += f"{{{{a{i}}}}}"

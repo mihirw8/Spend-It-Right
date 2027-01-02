@@ -266,8 +266,8 @@ def _action(a, text, state):
         elif c == "double": m = B * 2
         elif p is not None: m = B * (1 + p) if c == "add" else B * (1 - p) if c == "subtract" else B * p
         else:
-            v = money(q, bare=1000) if q else None
-            if v is None: return None
+            v = money(q, bare=1000) if q and money(U.spoken(text), bare=1000) else None   # "5 million views" is not a budget
+            if v is None or U.each_limit(text.lower()): return None
             m = B + v if c == "add" else B - v if c == "subtract" else v
         return {"type": "budget", "money": m}
     if k == "max_price": v = money(q, bare=500) if q else None; return {"type": k, "money": v} if v else None

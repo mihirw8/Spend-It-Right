@@ -29,6 +29,7 @@ def _hits(t):
 def goal_in(text, first=False):
     """(main goal, second goal, needs asking). Two goals with no order between them are never ranked for the manager."""
     t = re.sub(r"[’`]", "'", (text or "").lower()); t = re.sub(r"\b(?:i mean|for now|right now)\b,?", " ", t); H = []
+    t = re.sub(r"\b(goals?|focus|priority|aim|objective|target)((?:\s+(?:is|to|on|for|should be|now|be|as|from|=|:))*)\s+(trust|profits?)\b", r"\1\2 more \3", t)
     for a, b, g in _hits(t):
         before = re.split(r"[.;!?]|\bbut\b", t[:a])[-1]
         if re.search(_ENOUGH, before): continue
@@ -121,7 +122,7 @@ def rates_in(text):
 def observed_in(text, ids):
     """"Creator 903 got 50k views": a result the manager reports, for one creator."""
     r, _ = results_in(text); return dict(id=ids[0], views=r["views"]) if len(ids) == 1 and set(r) == {"views"} and re.search(r"\b(?:got|has|had|reached|made|did|received|hit|only|came)\b", text, re.I) and not re.search(r"\?|\b(?:if|why|will|would|should)\b", text, re.I) else None
-KEEP = {"budget", "spread", "no_mega", "avoid", "exclude", "include", "max_price", "max_posts", "cheaper", "allow"}
+KEEP = {"followers", "cap", "budget", "spread", "no_mega", "avoid", "exclude", "include", "max_price", "max_posts", "cheaper", "allow"}
 def read(text, s, later=True):
     """Every business fact in a message, as actions. None when there isn't one, so ordinary messages go on as before."""
     from core import understand as U

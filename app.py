@@ -22,7 +22,7 @@ class State(BaseModel):
     text: str = Field("", max_length=600); product: Optional[str] = Field(None, max_length=80); audience: Optional[str] = Field(None, max_length=80)
     topics: Dict[str, float] = {}; avoid: List[str] = []; budget: float = Field(ge=B.MIN_BUDGET, le=B.MAX_BUDGET)
     include: List[str] = Field([], max_length=60); exclude: List[str] = Field([], max_length=300); spread: bool = False; no_mega: bool = False
-    max_price: Optional[float] = None; asked: bool = False; last: Optional[str] = None
+    max_price: Optional[float] = Field(None, gt=0); cap: Optional[float] = Field(None, gt=0, le=B.MAX_BUDGET); min_followers: Optional[float] = Field(None, gt=0, le=1e10); max_followers: Optional[float] = Field(None, gt=0, le=1e10); asked: bool = False; last: Optional[str] = None
     max_posts: Optional[int] = Field(None, ge=1, le=3); profit: Optional[float] = Field(None, gt=0, le=1e7); rate: Optional[float] = Field(None, gt=0, le=1000); asking: Optional[Literal["profit", "rate", "aov", "clicks"]] = None
     goal: Optional[Literal[tuple(cmo.GOALS)]] = None; goal2: Optional[Literal[tuple(cmo.GOALS)]] = None; goal_pair: Optional[List[Literal[tuple(cmo.GOALS)]]] = Field(None, min_length=2, max_length=2); stage: Optional[Literal[tuple(cmo.STAGES)]] = None
     target: Optional[float] = Field(None, gt=0, le=1e11); target_orders: Optional[float] = Field(None, gt=0, le=1e9); aov: Optional[float] = Field(None, gt=0, le=1e7); ctr: Optional[float] = Field(None, gt=0, le=1); cvr: Optional[float] = Field(None, gt=0, le=1); extra: Optional[float] = Field(None, ge=0, le=1)
@@ -110,8 +110,10 @@ def turn(t: Turn, req: Request):
         if not full: return JSONResponse({"error": "empty"}, 400)
         lean = G.without_figures(full)  # sales targets and past results are read here by rules, and never sent to a language model
         g = U.sure_goal(full) or U.sure_goal(lean) or (llm.goal(lean, LABELS_T, LABELS_R) if may_use_llm(ip) else None) or U.goal(lean)
-        tp = {k: v for k, v in g["topics"].items() if k in B.TOPIC}
-        if not tp: return {"ask": "What are you launching, and who is it for?", "goal": full[:600]}
+        cut = {k: v for k, v in U.goal(full)["topics"].items() if k not in U.goal(lean)["topics"]}   # a product named only next to a private figure, as in "40% margin on sunscreen"
+        tp = {k: v for k, v in {**cut, **g["topics"]}.items() if k in B.TOPIC}
+        if U.foreign(full): return {"ask": "I plan in rupees. What's your budget in ₹?", "goal": U.foreign(full)[:600]}
+        if not tp: return {"ask": "I couldn't match that to a topic in my data. What does your buyer like most: beauty, fashion, food, fitness, tech, gaming, travel, home or family?" if t.goal or U.names_something(full) else "What are you launching, and who is it for?", "goal": full[:600]}
         if not g["money"]: return {"ask": "What can you spend in total?", "goal": full[:600]}
         if not B.MIN_BUDGET <= g["money"] <= B.MAX_BUDGET: return {"ask": f"I can plan for anything from {inr(B.MIN_BUDGET)} to {inr(B.MAX_BUDGET)}. What can you spend?", "goal": full[:600]}
         g["topics"] = tp; g["profit"] = U.profit_in(full)[0]; g.update(opening(full))

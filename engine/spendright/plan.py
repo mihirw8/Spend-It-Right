@@ -3,7 +3,7 @@ Standard library only. Every number returned comes from the data file or from ar
 Prices are SIMULATED. Public functions: load, make_plan, why_not, compare."""
 import json, math, copy
 DEFAULT_BRIEF={'budget':1_000_000,'topics':{},'avoid':[],'min_creators':4,'max_mega':2,'max_posts':3,'max_share':0.35,
-  'min_fit':0.15,'include':[],'exclude':[],'max_price':None,'min_value':0.7,'strategy':'views','min_return':None,'agents':{'trend':True,'intel':True,'auditor':True}}
+  'min_fit':0.15,'include':[],'exclude':[],'max_price':None,'min_followers':None,'max_followers':None,'min_value':0.7,'strategy':'views','min_return':None,'agents':{'trend':True,'intel':True,'auditor':True}}
 MEGA_PRICE=300_000
 # How creators are ranked. 'views' is the tested default and every published result uses it. The others change only the order, or how
 # much a view may cost. They never lift a limit, an avoid rule or the Auditor's trial rule.
@@ -50,6 +50,7 @@ def evaluate(data,brief):
         bad=[r for r in brief['avoid'] if c['risks'].get(r,0)>=data['meta'].get('risk_share',0.1)]   # the manager's rule, so it holds even with the Auditor switched off
         status='excluded' if bad or c['id'] in brief['exclude'] else 'off_brief' if f<brief['min_fit'] and c['id'] not in brief['include'] else 'pilot' if au['status']=='check' else 'ok'
         if brief['max_price'] and c['price']>brief['max_price'] and status!='excluded': status='over_price'   # a price limit also holds for creators the manager asked for
+        if status!='excluded' and ((brief['max_followers'] and c['followers']>brief['max_followers']) or (brief['min_followers'] and c['followers']<brief['min_followers'])): status='followers'
         v=base*tm*am; rank=v if brief['strategy'] in('views','efficient') else c['pred']['low']*am if brief['strategy']=='steady' else v*f*f
         out.append({'c':c,'topic':post_topic(c,brief['topics']),'fit':f,'growth':g,'trend_mult':tm,'audit_mult':am,'value':v,'ratio':v/c['price'],'rank':rank/c['price'],'status':status,'risk_hits':bad,'audit':au})
     return out
@@ -89,7 +90,7 @@ def make_plan(data,brief,_light=False):
     # 80% range measured on whole past plans (real total / expected total), not built from the creators' ranges
     k=data['meta'].get('strategy_ranges',{}).get(b['strategy']) or data['meta']['plan_range']; out['totals'].update(low=round(out['totals']['expected_views']*k['low']),high=round(out['totals']['expected_views']*k['high']))
     got={r['id'] for r in rows}; out['campaign_tags']=campaign_tags(data,b['topics']) if b['agents']['trend'] else []
-    rej=sorted([e for e in ev if e['c']['id'] not in got and e['status'] in('ok','pilot','excluded','over_price') and e['fit']>=b['min_fit']],key=lambda e:-e['rank'])[:12]
+    rej=sorted([e for e in ev if e['c']['id'] not in got and e['status'] in('ok','pilot','excluded','over_price','followers') and e['fit']>=b['min_fit']],key=lambda e:-e['rank'])[:12]
     out['rejected']=[{'id':e['c']['id'],'reason':e.get('lost') or ('avoid:'+','.join(e['risk_hits']) if e['risk_hits'] else e['status']),'price_per_post':e['c']['price'],'per_post':e['c']['pred'],'views_per_rupee':round(e['c']['pred']['avg']/e['c']['price'],2),'fit':round(e['fit'],2),'audit':e['audit']} for e in rej]
     out['agent_effect']={a:_effect(data,b,out,a) for a in('trend','intel','auditor')}
     return out

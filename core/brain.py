@@ -35,6 +35,7 @@ def main_topic(c, topics=None):
 SHORT = {"makeup": "Beauty", "student": "Student life", "lifestyle": "Daily life", "fashion": "Fashion", "fitness": "Fitness", "health": "Health", "food": "Food", "coffee": "Coffee", "travel": "Travel", "tech": "Tech", "parenting": "Family", "home": "Home", "shopping": "Shopping", "money": "Money", "mindset": "Wellbeing", "art": "Art", "screen": "Film and TV"}
 def name(cid, topics=None):
     c = BY[cid]; t = main_topic(c, topics); return f"{SHORT.get(t, TOPIC.get(t, 'General'))} creator {int(cid[1:])}"
+def offer_(label, action): return dict(label=label, action=action)
 def count(n, one, many=None): return f"{n} {one if n == 1 else many or one + 's'}"
 
 def brief_of(s):
@@ -42,6 +43,9 @@ def brief_of(s):
     if s.get("spread"): b["max_share"] = min(.35, max(.13, 120_000 / s["budget"]))  # wide, but still room for one post by a large creator
     if s.get("max_price"): b["max_price"] = s["max_price"]
     if s.get("no_mega"): b["max_mega"] = 0
+    if s.get("cap"): b["max_share"] = min(b.get("max_share", .35), s["cap"] if s["cap"] <= 1 else s["cap"] / s["budget"])   # a share of the budget, or rupees
+    for k in ("min_followers", "max_followers"):
+        if s.get(k): b[k] = s[k]
     if s.get("max_posts"): b["max_posts"] = s["max_posts"]
     from core import cmo
     return cmo.extend(b, s)
@@ -217,7 +221,7 @@ def cmo_fields():
 def new_state(text, a):
     tp = {k: v for k, v in (a.get("topics") or {}).items() if k in TOPIC}
     av = [r for r in dict.fromkeys((a.get("avoid") or []) + U.caution(tp)) if r in RISK]
-    return dict(text=text[:600], product=a.get("product"), audience=a.get("audience"), topics=tp, avoid=av, budget=float(a["money"]), include=[], exclude=[], spread=False, no_mega=False, max_price=None, asked=False, last=None, max_posts=None, profit=a.get("profit"), rate=None, asking=None, **{**cmo_fields(), **{k: a[k] for k in cmo_fields() if a.get(k) is not None}})
+    return dict(text=text[:600], product=a.get("product"), audience=a.get("audience"), topics=tp, avoid=av, budget=float(a["money"]), include=[], exclude=[], spread=False, no_mega=False, max_price=None, cap=None, min_followers=None, max_followers=None, asked=False, last=None, max_posts=None, profit=a.get("profit"), rate=None, asking=None, **{**cmo_fields(), **{k: a[k] for k in cmo_fields() if a.get(k) is not None}})
 
 def _delta(old, new, s):
     """What moved, in one or two sentences, for any re-plan."""
@@ -227,17 +231,21 @@ def _delta(old, new, s):
     f.update(ct=F(count(len(cut), "creator"), "calc"), up=F(count(len(up), "creator"), "calc"))
     bits = [x for x in ("dropped {{rm}}" if d["removed"] else "", "trimmed {{ct}}" if cut else "", "gave more to {{up}}" if up else "", "brought in {{ad}}" if d["added"] else "") if x]
     t = ("I " + join(bits) + ". ") if bits else "The picks stay the same. "
-    return t + ("Expected views go from {{ov}} to {{nv}}." if abs(dv) > .005 * max(1, o["expected_views"]) else "Expected views stay about the same, at {{nv}}."), f
+    return t + ("Expected views go from {{ov}} to {{nv}}." if abs(dv) > .005 * max(1, o["expected_views"]) and f["ov"]["v"] != f["nv"]["v"] else "Expected views stay about the same, at {{nv}}."), f
 
 def _find(who, s, plan):
     if who in BY: return who
     if who == "biggest": b = biggest_left_out(s, plan); return b["id"] if b else None
     if who == "next": return next((r["id"] for r in plan["rejected"] if r["reason"] in ("budget", "share_limit")), plan["rejected"][0]["id"] if plan["rejected"] else None)
     return None
+def _named(ids, plan):
+    """"The top creator" and "the weakest" as they stand in this plan."""
+    P = plan["picks"]; pick = {"top": lambda: max(P, key=lambda r: r["expected_views"]), "weakest": lambda: max(P, key=lambda r: r["amount"] / max(1, r["expected_views"]))}
+    return [pick[i]()["id"] if i in pick else i for i in ids if i not in pick or P]
 
 def act(a, s, plan):
     """One action on the state. Returns (new state, text with slots, facts, offers)."""
-    s = {**s, "include": list(s["include"]), "exclude": list(s["exclude"]), "avoid": list(s["avoid"]), "topics": dict(s["topics"])}; k = a["type"]; nm = lambda i: name(i, s["topics"])
+    s = {**s, "include": list(s["include"]), "exclude": list(s["exclude"]), "avoid": list(s["avoid"]), "topics": dict(s["topics"])}; k = a["type"]; a = {**a, "ids": _named(a["ids"], plan)} if isinstance(a.get("ids"), list) else a; nm = lambda i: name(i, s["topics"])
     def replan(lead, f=None, offers=()):
         new = plan_of(s); t, g = _delta(plan, new, s); return s, (lead + " " + t).strip(), {**(f or {}), **g}, list(offers), new
     same = lambda t, f=None, offers=(): (s, t, f or {}, list(offers), plan)
@@ -344,6 +352,7 @@ def act(a, s, plan):
         if not ids: return same("I can't find that creator. Check the number in their name.")
         bad = [i for i in ids if any(BY[i]["risks"].get(r, 0) >= META.get("risk_share", .1) for r in s["avoid"])]
         if bad: return act({"type": "why_not", "who": bad[0]}, s, plan)
+        if all(any(r["id"] == i for r in plan["picks"]) for i in ids): s["include"] = list(dict.fromkeys(s["include"] + ids)); s["last"] = ids[0]; return replan(f"{join(nm(i) for i in ids)} {'is' if len(ids) == 1 else 'are'} already in the plan, and I'll keep {'them' if len(ids) > 1 else 'that place'} through later changes.")
         was = s["include"], s["exclude"]; s["include"] = list(dict.fromkeys(s["include"] + ids)); s["exclude"] = [i for i in s["exclude"] if i not in ids]; new = plan_of(s)
         miss = [i for i in ids if not any(r["id"] == i for r in new["picks"])]
         if miss:
@@ -355,14 +364,42 @@ def act(a, s, plan):
         ids = [i for i in a["ids"] if i in BY]; s["exclude"] = list(dict.fromkeys(s["exclude"] + ids)); s["include"] = [i for i in s["include"] if i not in ids]
         return replan(f"{join(nm(i) for i in ids)} {'is' if len(ids) == 1 else 'are'} out, and I won't suggest them again." if ids else "")
     if k == "topics":
-        old = dict(s["topics"]); ok = lambda d: {t: float(w) for t, w in (d or {}).items() if t in TOPIC}
+        old = dict(s["topics"]); gone = [t for t in a.get("remove") or [] if t in TOPIC]; before = s["avoid"]
+        if gone and not a.get("set") and not a.get("add") and not any(t in old for t in gone): return same(f"I'm not looking for creators who post about {join(low(TOPIC[t]) for t in gone)}, so nothing changes. Some creators still post about it now and then.")
+        ok = lambda d: {t: float(w) for t, w in (d or {}).items() if t in TOPIC}
         if a.get("set"): s["topics"] = ok(a["set"]) or old
         s["topics"].update(ok(a.get("add")));
         for t in a.get("remove") or []: s["topics"].pop(t, None)
         if not s["topics"]: s["topics"] = old; return same("That would leave me with no topics to look for. What should creators post about instead?")
         s["avoid"] = list(dict.fromkeys(s["avoid"] + U.caution(s["topics"]))); s["asked"] = True; new = plan_of(s)
-        if not new["picks"]: s["topics"] = old; return same("Nobody in the data posts enough about that, so I've kept the plan as it was.")
+        if not new["picks"]: s["topics"] = old; s["avoid"] = before; return same("Nobody in the data posts enough about that, so I've kept the plan as it was.")
         return replan(f"I'm now looking for creators who post about {(join(low(TOPIC[t]) for t in s['topics']))}.")
+    if k == "recast":
+        w = a["what"]; was = U.topics_in(s.get(w) or ""); other = U.topics_in(s.get("audience" if w == "product" else "product") or ""); new = {t: v for t, v in U.topics_in(a["name"]).items() if t in TOPIC}
+        base = {t: v for t, v in s["topics"].items() if t not in was or t in other} if was else s["topics"] if w == "audience" else {t: v for t, v in s["topics"].items() if t in other}
+        for t, v in new.items(): base = {**base, t: max(v, base.get(t, 0))}
+        old = s["topics"], s["avoid"], s.get(w); s["topics"], s[w] = base, a["name"]; kept = [r for r in s["avoid"] if r not in U.caution(old[0]) or r in U.risks_in(s.get("text") or "")]; s["avoid"] = list(dict.fromkeys(kept + U.caution(base)))
+        if not plan_of(s)["picks"]: s["topics"], s["avoid"], s[w] = old; return same("Nobody in the data fits that within your limits, so I've kept the plan as it was.")
+        return replan(f"The {w} is now {a['name']}. I'm looking for creators who post about {join(low(TOPIC[t]) for t in s['topics'])}.")
+    if k == "followers":
+        lo, hi = a.get("min"), a.get("max"); was = s.get("min_followers"), s.get("max_followers"); s.update(min_followers=lo or (None if hi and was[0] and was[0] > hi else was[0]), max_followers=hi or (None if lo and was[1] and was[1] < lo else was[1]))
+        if a.get("off"): s.update(min_followers=None, max_followers=None); return replan("I've lifted the follower limit.")
+        f = dict(fl=F(num(s["min_followers"] or 0), "you"), fh=F(num(s["max_followers"] or 0), "you")); new = plan_of(s)
+        if not new["picks"]: s.update(min_followers=was[0], max_followers=was[1]); return same("Nobody who fits your brief has that many followers, so I've kept the plan as it was.", f)
+        s["include"] = [i for i in s["include"] if (not s["min_followers"] or BY[i]["followers"] >= s["min_followers"]) and (not s["max_followers"] or BY[i]["followers"] <= s["max_followers"])]
+        return replan(("Only creators with {{fl}} to {{fh}} followers now." if s["min_followers"] and s["max_followers"] else "Only creators with at least {{fl}} followers now." if s["min_followers"] else "Nobody with more than {{fh}} followers now."), f, [offer_("Lift the follower limit", {"type": "followers", "off": True})])
+    if k == "lift":
+        keys = {"max_price": ("max_price",), "followers": ("min_followers", "max_followers", "no_mega"), "cap": ("cap",), "max_posts": ("max_posts",)}; L = [x for w in a.get("which") or [] for x in keys.get(w, ()) if s.get(x)]
+        if not L: return same("You haven't set a limit like that, so there's nothing to lift. My own limits still hold: {{sh}} of the budget and {{ps}} posts for any one creator.", dict(sh=F("35%", "calc"), ps=F(3, "calc")))
+        s.update({x: False if x == "no_mega" else None for x in L}); return replan(f"I've lifted your {'limit' if len(L) == 1 else 'limits'} on {join(dict.fromkeys({'max_price': 'the price of a post', 'min_followers': 'followers', 'max_followers': 'followers', 'no_mega': 'very large creators', 'cap': 'money per creator', 'max_posts': 'posts per creator'}[x] for x in L))}.")
+    if k == "cap":
+        v = a.get("value"); old = s.get("cap")
+        if not v: s["cap"] = None; return replan("I've lifted your limit per creator. My own limit of {{sh}} of the budget still holds.", dict(sh=F("35%", "calc")))
+        most = v if v <= 1 else v / s["budget"]; f = dict(c=F(pct(v) + " of the budget" if v <= 1 else inr(v), "you"), sh=F("35%", "calc"))
+        if most >= .35: return same("I never put more than {{sh}} of the budget on one creator, so your limit of {{c}} already holds.", f)
+        s["cap"] = float(v)
+        if not plan_of(s)["picks"]: s["cap"] = old; return same("No creator who fits costs that little, so I've kept the plan as it was.", f)
+        s["asked"] = True; return replan("No creator gets more than {{c}} now.", f, [offer_("Lift that limit", {"type": "cap", "value": None})])
     if k == "avoid":
         s["avoid"] = list(dict.fromkeys(s["avoid"] + [r for r in a["risks"] if r in RISK])); return replan(f"I'll stay away from {join(RISK[r].lower() for r in s['avoid'])}.")
     if k == "allow":
@@ -370,6 +407,7 @@ def act(a, s, plan):
     if k == "spread":
         s["spread"] = bool(a["on"]); s["asked"] = True; new = plan_of(s); top = lambda p: max((r["amount"] + r["held"] for r in p["picks"]), default=0)
         
+        if not s["spread"] and not compare(plan, new)["money_moved"]: return same("This is already as bold as I'd go. It backs the strongest creators first, with up to {{top}} on one person, and my limit is {{sh}} of the budget each.", dict(top=F(inr(top(new)), "price"), sh=F(pct(plan["brief"]["max_share"]), "calc")))
         if s["spread"] and not compare(plan, new)["money_moved"]: return same("It's already spread as wide as the prices allow, with no creator getting more than {{top}}.", dict(top=F(inr(top(new)), "price")))
         return replan("The money is spread wider now, with no creator getting more than {{top}}." if s["spread"] else "I'm backing the strongest creators harder again, up to {{top}} each.", dict(top=F(inr(top(new)), "price")))
     if k == "no_mega": s["no_mega"] = True; return replan("No creators with a million followers or more.")
@@ -391,6 +429,7 @@ def act(a, s, plan):
         if len(pr) < 2: return same("Everyone in this plan costs the same per post, so there's no expensive one to remove.")
         return act({"type": "max_price", "money": pr[-2]}, {**s, "include": [i for i in s["include"] if BY[i]["price"] <= pr[-2]]}, plan)
     if k == "max_price" and not a.get("money"): s["max_price"] = None; return replan("I've lifted the price cap.")
+    if k == "max_price" and a["money"] < CHEAPEST: return same("The cheapest post costs {{ch}}, so nobody would be left. Pick a limit of at least that.", dict(ch=F(inr(CHEAPEST), "price")))
     if k == "max_price": s["max_price"] = a["money"]; s["include"] = [i for i in s["include"] if BY[i]["price"] <= a["money"]]; return replan("Nobody over {{mp}} a post.", dict(mp=F(inr(a["money"]), "you")))
     if k == "keep": s["asked"] = True; return same("Good, I'll keep the plan as it is.")
     if k == "summary":
@@ -482,6 +521,7 @@ def blocked(w, s):
     """Why a creator can't go in even when asked for, in the manager's terms, and the change that would allow it."""
     why = w["reason"]; c = BY[w["id"]]; b = brief_of(s); share = b.get("max_share", .35); f = dict(pp=F(inr(c["price"]), "price"))
     if why == "over_price" or (s.get("max_price") and c["price"] > s["max_price"]): return "A post costs {{pp}}, and you asked for no more than {{cap}}.", {**f, "cap": F(inr(s["max_price"]), "you")}, [dict(label="Lift the price cap", action={"type": "max_price", "money": None})]
+    if why == "followers": return "They have {{fo}} followers, outside the limit you set.", {**f, "fo": F(num(c["followers"]), "data")}, [dict(label="Lift the follower limit", action={"type": "followers", "off": True})]
     if why == "share_limit" or c["price"] > share * s["budget"]:
         return "One post costs {{pp}}, and no creator can take more than {{sh}} of the budget, which is {{mx}}.", {**f, "sh": F(pct(share), "calc"), "mx": F(inr(share * s["budget"]), "calc")}, []
     if why == "mega_limit": return ("You asked for no very large creators." if s.get("no_mega") else "The plan can hold only {{mg}} creators at the top price of {{pp}}, and those places are taken."), {**f, "mg": F(2, "calc")}, []
