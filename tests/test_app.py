@@ -258,3 +258,9 @@ def test_goal_and_profit_boxes_on_the_first_screen(monkeypatch):
     seen = []; monkeypatch.setattr(llm, "ready", lambda: True); monkeypatch.setattr(llm, "resting", lambda: False); monkeypatch.setattr(llm, "goal", lambda *a: seen.append(str(a))); monkeypatch.setattr(llm, "write", lambda *a: seen.append(str(a))); monkeypatch.setattr(llm, "reply", lambda *a: seen.append(str(a)))
     r = P(aim="sales", unit="₹7,531", text="Launching a thing for college students with skincare, ₹10 lakh"); tell(r, "why so few creators?"); assert seen and not re.search(r"7,?531", " ".join(seen))
     page = C.get("/").text; assert set(re.findall(r'<option value="(\w+)"', page)) == set(web.cmo.GOALS)
+
+def test_the_moving_scene_shows_the_real_example_plan():
+    import json; root = pathlib.Path(__file__).parent.parent; src = (root / "hero/hero.js").read_text(encoding="utf-8"); L = json.loads(re.search(r"const PLAN = (\[\[.*?\]\]);", src)[1]); a = start(); b = tell(a, "Cut the budget to ₹6 lakh")
+    K = lambda v: round(float(v[:-1]) * (1000 if v[-1] == "M" else 1), 1)
+    for r, m, v in ((a, 1, 2), (b, 3, 4)): assert [(x[m], x[v]) for x in L if x[m] and x[0] != "hold"] == [(y["amount"], K(y["views"])) for y in r["view"]["rows"]] and sum(x[m] for x in L if x[0] == "hold") == r["view"]["held"]
+    page = C.get("/").text + C.get("/app.js").text; assert a["view"]["expected"] // 1e5 == 17 and "1.8M" in page and "<b>1.0M</b>" in page and C.get("/hero.js").status_code == 200

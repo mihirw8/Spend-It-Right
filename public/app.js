@@ -12,9 +12,16 @@ let cur = null, past = [], talk = [], goal = null, approved = null, real = null,
 const TABS = [["overview", "Overview"], ["creators", "Creators"], ["business", "Business"], ["risks", "Risks and proof"], ["memo", "Memo and briefs"]];
 
 /* opening screen */
-{ let d = ""; const N = 26; for (const [R, A, n, c] of [[196, 88, 9, N], [92, 22, 14, 12]]) for (let k = 0; k < c; k++) { let p = ""; for (let i = 0; i <= 540; i++) { const t = i * Math.PI / 270, r = R + A * Math.sin(n * t + k * 2 * Math.PI / c) * Math.cos(k * Math.PI / c * 2); p += (i ? "L" : "M") + (r * Math.cos(t)).toFixed(1) + " " + (r * Math.sin(t)).toFixed(1); } d += `<path d="${p}Z"/>`; } $("#rosette").innerHTML = d; }
-$("#examples").innerHTML = EX.map((x, i) => `<button type="button" data-ex="${i}">${esc(x)}</button>`).join("");
+const BEATS = ["You start with one budget: <b>₹10,00,000</b>.", "It's split across <b>10 creators</b>. A wider piece means more money. Gold is held back until a trial post does well.", "Each creator's share, lifted by the views we expect. That's about <b>1.8M</b> views in all.", "Cut it to <b>₹6,00,000</b> and it plans again: <b>9 creators</b>, about <b>1.0M</b> views."];
+// the moving scene loads after the page is usable, and never for people who asked for less motion or less data. They keep the still picture
+function scene() {
+  if (scene.on || cur || matchMedia("(prefers-reduced-motion:reduce)").matches || navigator.connection?.saveData) return; scene.on = true; const C = $("#hero"), B = $(".beats"), mark = n => { $("#beat").innerHTML = BEATS[n]; for (const b of B.querySelectorAll("[data-beat]")) b.toggleAttribute("aria-current", +b.dataset.beat === n); };
+  import("/hero.js").then(m => m.mount(C, { onbeat: mark })).then(h => { C.parentElement.classList.add("live"); B.hidden = false; mark(0); let off = false; const hold = v => { off = v; h.pause(v); $("#hold").textContent = v ? "Play" : "Pause"; $("#hold").setAttribute("aria-pressed", v); };
+    B.onclick = e => { const b = e.target.closest("button"); if (!b) return; if (b.id === "hold") return hold(!off); hold(true); h.go(+b.dataset.beat); }; }).catch(() => {});
+}
+$("#examples").innerHTML = EX.map((x, i) => `<button type="button" data-ex="${i}" title="${esc(x)}">${["Sunscreen, ₹10 lakh", "Gaming headset, ₹8 lakh", "Snack bars, ₹5 lakh"][i]}</button>`).join("");
 $("#examples").onclick = e => { const b = e.target.closest("button"); if (b) { $("#goal-text").value = EX[b.dataset.ex]; begin(); } };
+$("#again").onclick = () => { $("#goal").scrollIntoView({ block: "center" }); $("#goal-text").focus({ preventScroll: true }); };
 $("#goal").onsubmit = e => { e.preventDefault(); begin(); };
 const enter = (el, f) => el.addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); f(); } });
 enter($("#goal-text"), begin);
@@ -204,7 +211,7 @@ $("#say").onsubmit = e => { e.preventDefault(); const i = $("#say-text"), t = i.
 $("#chips").onclick = e => { const b = e.target.closest("button"); if (b) send(b.textContent); };
 $("#plan").addEventListener("toggle", e => { if (e.target.matches(".aim")) aimOpen = e.target.open; }, true);
 $("#saved").onclick = () => showHistory("Show the history"); $("#undo").onclick = undo; $("#approve").onclick = approve;
-$("#fresh").onclick = () => { try { localStorage.removeItem(MINE); } catch {} cur = null; goal = null; $("#work").hidden = true; $("#start").hidden = false; $("#ask").hidden = true; $("#goal-text").value = ""; $("#goal-text").focus(); };
+$("#fresh").onclick = () => { try { localStorage.removeItem(MINE); } catch {} cur = null; goal = null; $("#work").hidden = true; $("#start").hidden = false; $("#ask").hidden = true; $("#goal-text").value = ""; scrollTo(0, 0); $("#goal-text").focus({ preventScroll: true }); scene(); };
 $("#log").onclick = e => { const k = e.target.closest("[data-open]"); if (k) { if (!wide.matches) { talk.at(-1).shut = true; reply(); } return go(k.dataset.open); } const t = talk.at(-1), u = e.target.closest("[data-budget]"); if (u) return send(`Use ${u.dataset.text}`, { type: "budget", money: +u.dataset.budget }); if (e.target.closest(".x")) { t.shut = true; reply(); } const o = e.target.closest("[data-offer]"); if (o) { const x = t.offers[o.dataset.offer]; if (x.dismiss) { t.shut = true; reply(); } else send(x.label, x.action); } };
 $("#plan").addEventListener("input", e => { const g = e.target.form?.dataset.g, n = e.target.dataset.line; if (g) (draft[g] ??= {})[e.target.name] = e.target.value; else if (n) { latest(cur.view).rows[n][1] = [{ t: e.target.textContent }]; save(); } });
 $("#plan").addEventListener("submit", e => { e.preventDefault(); const g = e.target.dataset.g, vals = Object.fromEntries(new FormData(e.target)), given = [...e.target.elements].filter(x => x.name && x.value.trim()).map(x => `${x.labels[0].textContent.toLowerCase()} ${x.value.trim()}`); send(given.length ? `My figures: ${given.join(", ")}` : "Clear those figures", { type: "figures", group: g, values: vals }); });
@@ -239,5 +246,6 @@ addEventListener("click", e => { const f = e.target.closest?.(".fig"); if (f) { 
 addEventListener("focusout", hide); addEventListener("scroll", hide, { passive: true }); addEventListener("keydown", e => e.key === "Escape" && hide());
 addEventListener("resize", () => cur && !$("#work").hidden && strip(cur.view));
 
-try { const s = JSON.parse(localStorage.getItem(MINE)); if (s?.cur?.view?.rows && s.cur.state) { ({ cur, past, talk, approved, real } = s); tab = TABS.some(t => t[0] === s.tab) ? s.tab : "overview"; if (typeof approved !== "string") { approved = null; real = null; } talk.forEach(t => t.shut = true); draw(); } } catch { try { localStorage.removeItem(MINE); } catch {} }
+try { const s = JSON.parse(localStorage.getItem(MINE)); if (s?.cur?.view?.rows && s.cur.state) { ({ cur, past, talk, approved, real } = s); if (typeof approved !== "string") { approved = null; real = null; } talk.forEach(t => t.shut = true); draw(); } } catch { try { localStorage.removeItem(MINE); } catch {} }
+if (!cur) { const later = window.requestIdleCallback || (f => setTimeout(f, 300)); document.readyState === "complete" ? later(scene) : addEventListener("load", () => later(scene)); }
 }

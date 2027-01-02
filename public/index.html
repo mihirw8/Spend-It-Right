@@ -12,18 +12,47 @@
 </head>
 <body>
 <main id="start">
-  <svg id="rosette" viewBox="-300 -300 600 600" aria-hidden="true"></svg>
-  <form id="goal">
-    <h1><label for="goal-text">What are you launching, and what can you spend?</label></h1>
-    <p id="ask" role="status" hidden></p>
-    <div class="box"><textarea id="goal-text" rows="3" maxlength="600" placeholder="We're launching a sunscreen for college students and we have ₹10 lakh."></textarea>
+  <div class="first">
+    <p class="brandbar"><b>Spend It Right</b><a href="#how">How it works</a><a href="#proof">Does it work?</a></p>
+    <div class="pitch">
+      <h1>Know which creators to pay, and how much, before you spend.</h1>
+      <p>Say what you're launching and your budget in one sentence. You get a creator plan with the views to expect, and you can question every choice in it.</p>
+    </div>
+    <form id="goal">
+      <p id="ask" role="status" hidden></p>
+      <div class="box"><label for="goal-text">What are you launching, and what can you spend?</label><textarea id="goal-text" rows="2" maxlength="600" placeholder="We're launching a sunscreen for college students and we have ₹10 lakh."></textarea>
     <div class="extras"><label for="goal-aim">What do you need most?<select id="goal-aim"><option value="">Work it out from my words</option><optgroup label="Get seen"><option value="awareness">Awareness: as many views as possible</option><option value="launch">Launch: get a new product seen fast</option><option value="reliable_visibility">Steady views: fewer surprises</option><option value="efficient_exposure">Cheapest views</option></optgroup><optgroup label="Win people over"><option value="trust">Trust</option><option value="consideration">Product understanding</option><option value="engagement">Comments and shares</option></optgroup><optgroup label="Get results"><option value="sales">Sales</option><option value="acquisition">New customers</option><option value="traffic">Website visits</option><option value="profit">Profit</option><option value="retention">Repeat customers</option></optgroup></select></label>
     <label for="goal-unit">Your profit on one order (optional)<input id="goal-unit" maxlength="40" autocomplete="off" placeholder="like ₹150" aria-describedby="unit-why"></label>
     <p id="unit-why">Add your profit to see how many orders would pay for the plan. It isn't sent to the AI.</p>
     <button id="goal-go" type="submit">Plan it</button></div></div>
-    <div id="examples" aria-label="Examples"></div>
+      <div class="try"><span>Or try one:</span><div id="examples" aria-label="Examples"></div></div>
+    </form>
+    <div class="scene">
+      <div class="stage" role="img" aria-label="A bundle of ten lakh rupees is cut into one piece for each creator in an example plan. Wider pieces get more money. Each piece then rises by the views expected from that creator."><img src="/hero.webp" width="1320" height="920" alt=""><canvas id="hero" aria-hidden="true"></canvas></div>
+      <p id="beat">Each creator's share, lifted by the views we expect. That's about <b>1.8M</b> views in all.</p>
+      <div class="beats" hidden><button type="button" data-beat="0">Your budget</button><button type="button" data-beat="1">Who gets it</button><button type="button" data-beat="2">Views to expect</button><button type="button" data-beat="3">Change it</button><button type="button" id="hold" aria-pressed="false">Pause</button></div>
+      <p class="tiny">A sunscreen plan from this app. Prices are simulated.</p>
+    </div>
+  </div>
+
+  <section id="how" class="more1">
+    <h2>Write one sentence. Get a plan you can argue with.</h2>
+    <ol>
+      <li><h3>You write one sentence</h3><p class="you1">We're launching a sunscreen for college students and we have ₹10 lakh.</p><p>It picks the topics, and rules out risky ones such as medical claims.</p></li>
+      <li><h3>You get a plan, with reasons</h3><p class="big1">Back 10 creators and expect about 1.8M views.</p><p>2,076 creators are checked first. If someone's numbers look odd, you pay for one trial post and hold the rest.</p></li>
+      <li><h3>You argue with it</h3><p class="you1">Cut the budget to ₹6 lakh</p><p class="you1">Why not the most followed one?</p><p>It plans again, says what changed, and shows where each figure came from.</p></li>
+      <li><h3>You approve it</h3><p>Nothing is final until you say so. Then you have a one-page memo for your CEO or CFO, and a brief for each creator.</p></li>
+    </ol>
+  </section>
+
+  <section id="proof" class="more1">
+    <h2>We checked it against what really happened</h2>
+    <p>We made plans for five dates with ₹10 lakh each, then counted the real views those creators' posts got.</p>
+    <dl class="race"><div><dt>Our plans</dt><dd><i style="width:100%"></i><b>51.1M</b></dd></div><div><dt>The most followed creators</dt><dd><i style="width:67.5%"></i><b>34.5M</b></dd></div></dl>
+    <p>A few viral posts move these totals, so our lead over a simpler plan built on recent views isn't certain. On single posts, 81% of real results fell inside our 80% range. We forecast views, not sales.</p>
+    <button type="button" id="again" class="main">Write your sentence</button>
     <p class="fine">Built on past TikTok posts, as if today were 13 January 2025. Prices are simulated, not real quotes. Creator names are hidden.</p>
-  </form>
+  </section>
 </main>
 <div id="work" hidden>
   <header><span class="mark">Spend It Right</span><button id="fresh" class="quiet">New plan</button><button id="saved" class="quiet" disabled></button><button id="undo" class="quiet" disabled>Undo</button><button id="approve">Approve plan</button></header>
